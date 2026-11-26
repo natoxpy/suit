@@ -4,32 +4,16 @@ RUNNER_INTERACTIVE=(opencode --standalone)
 RUNNER_HEADLESS=(opencode run)
 RUNNER_INSTRUCTIONS=/home/node/.config/opencode/AGENTS.md
 
+# Called before launch. $1 is a private per-run folder (removed afterwards).
+# Must fill RUNNER_MOUNTS. May write files into $1.
 runner_prepare() {
-  local run="$1" d="$SUIT_AGENTS/opencode" tpl name base
-  local -a names=()
+  local run="$1" d="$SUIT_AGENTS/opencode" cfg
   mkdir -p "$d"/{share,state,cache,dot-opencode,config}
 
-  local cfg="$SUIT_CONFIG/runners/opencode/opencode.json"
-  if [[ -f $cfg ]]; then
-    cp "$cfg" "$run/opencode.json"          # your own config, used verbatim
-  else
-    tpl="$RUNNER_DIR/opencode.json.template"
-    mapfile -t names < <(grep -o '@[A-Za-z_][A-Za-z0-9_]*@' "$tpl" | tr -d '@' | sort -u)
-    for name in "${names[@]}"; do
-      base="${name%_JSON}"
-      if [[ ! -v $base ]]; then
-        echo "suit: $tpl uses @$name@ but $base is not set (put it in suit.env)" >&2
-        return 1
-      fi
-      local "$name"
-      if [[ $name == *_JSON ]]; then
-        printf -v "$name" '%s' "$(suit_json_escape "${!base}")"
-      else
-        printf -v "$name" '%s' "${!base}"
-      fi
-    done
-    suit_render "$tpl" "$run/opencode.json" "${names[@]}"
-  fi
+  # Your own config wins over the shipped defaults. It is used as-is.
+  cfg="$SUIT_CONFIG/runners/opencode/opencode.json"
+  [[ -f $cfg ]] || cfg="$RUNNER_DIR/opencode.json"
+  cp -- "$cfg" "$run/opencode.json"
 
   RUNNER_MOUNTS=(
     --tmpfs "/home/node/.local:rw,exec,nosuid,nodev,mode=1777"
