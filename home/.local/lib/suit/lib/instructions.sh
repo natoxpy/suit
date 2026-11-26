@@ -1,0 +1,35 @@
+# instructions.sh: builds the AGENTS.md the agent reads at startup.
+
+# suit_instructions <ro|rw> [rel|STATE ...]
+# Reads SUIT_MOUNT_NOTES (array) and RUNNER_DIR from the caller. Prints to stdout.
+suit_instructions() {
+  local mode="$1" n base
+  shift
+
+  if [[ $mode == ro ]]; then
+    printf '# Session mode\nThe project at /workspace is mounted READ-ONLY this session.\nDo not try to edit or create files there. If the task needs file changes, stop and ask the user to relaunch with `suit -w`, then wait. Do not attempt workarounds. You may still read files and write scratch output to /scratch.\n\n'
+  else
+    printf '# Session mode\nThe project at /workspace is mounted WRITABLE this session. You may edit files there.\n\n'
+  fi
+
+  if (( $# )); then
+    printf 'Exceptions to the mode above:\n'
+    for n in "$@"; do
+      printf -- '- `/workspace/%s` is %s\n' "${n%%|*}" "${n#*|}"
+    done
+    printf '\n'
+  fi
+
+  printf '# Mounts this session\n'
+  for n in "${SUIT_MOUNT_NOTES[@]}"; do printf -- '- %s\n' "$n"; done
+  printf '\n'
+
+  base="$SUIT_CONFIG/notes/base.md"                 # your copy wins over the shipped one
+  [[ -f $base ]] || base="$SUIT_LIB/base/base.md"
+  [[ -f $base ]] && cat "$base"
+
+  if [[ -f "$RUNNER_DIR/notes.md" ]]; then
+    printf '\n'
+    cat "$RUNNER_DIR/notes.md"
+  fi
+}

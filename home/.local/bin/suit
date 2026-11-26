@@ -8,14 +8,22 @@ SUIT_LIB="${SUIT_LIB:-$(dirname "$SUIT_SELF")/../lib/suit}"
 SUIT_LIB="$(cd "$SUIT_LIB" && pwd -P)"
 
 source "$SUIT_LIB/lib/paths.sh"
+source "$SUIT_LIB/lib/util.sh"
 source "$SUIT_LIB/lib/help.sh"
+source "$SUIT_LIB/lib/instructions.sh"
 source "$SUIT_LIB/lib/run.sh"
 source "$SUIT_LIB/lib/rebuild.sh"
 source "$SUIT_LIB/lib/doctor.sh"
 
 not_yet() { echo "suit: '$1' is not implemented yet." >&2; exit 64; }
 
-cmd="${1:-help}"
+# No arguments: start an agent if you set a default directory, otherwise show help.
+if (( $# == 0 )); then
+  if [[ -n "$SUIT_DEFAULT_DIR" ]]; then suit_run; else suit_help; fi
+  exit
+fi
+
+cmd="$1"
 case "$cmd" in
   help|-h|--help) shift || true; suit_help ;;
   doctor)         shift; suit_doctor "$@" ;;
@@ -26,6 +34,8 @@ case "$cmd" in
   remove)         shift; not_yet remove ;;
   plan)           shift; not_yet plan ;;
   dispatch)       shift; not_yet dispatch ;;
+  # run flags and a directory are accepted without the word 'run': suit -w .
+  -r|--ro|-w|--rw|-x|--exec|-R|--ro-dir|-W|--rw-dir|-a|--agent) suit_run "$@" ;;
   -*)             echo "suit: unknown option '$cmd'. Try 'suit help'." >&2; exit 2 ;;
-  *)              suit_run "$@" ;;   # 'suit . -w' means 'suit run . -w'
+  *)              suit_run "$@" ;;
 esac

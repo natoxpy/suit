@@ -1,0 +1,17 @@
+{
+  "$schema": "https://opencode.ai/config.json",
+  "model": "local/@LLM_MODEL_JSON@",
+  "provider": {
+    "local": {
+      "npm": "@ai-sdk/openai-compatible",
+      "name": "Local server",
+      "options": {
+        "baseURL": "@LLM_URL_JSON@",
+        "apiKey": "@LLM_KEY_JSON@"
+      },
+      "models": {
+        "@LLM_MODEL@": { "name": "@LLM_MODEL_JSON@" }
+      }
+    }
+  }
+}

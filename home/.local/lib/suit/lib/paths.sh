@@ -11,7 +11,10 @@ fi
 
 SUIT_DATA="${SUIT_DATA:-${XDG_DATA_HOME:-$HOME/.local/share}/suit}"
 SUIT_ENGINE="${SUIT_ENGINE:-podman}"
-SUIT_IMAGE_PREFIX="${SUIT_IMAGE_PREFIX:-localhost/suit}"   # images: <prefix>-base, <prefix>-<mix>
+SUIT_IMAGE_PREFIX="${SUIT_IMAGE_PREFIX:-localhost/suit}"   # images: <prefix>-base, <prefix>-<agent>
+SUIT_RUNNER="${SUIT_RUNNER:-opencode}"                      # default agent
+SUIT_DEFAULT_DIR="${SUIT_DEFAULT_DIR:-}"                    # empty = current directory
+SUIT_SCREENSHOTS="${SUIT_SCREENSHOTS:-}"                    # optional, mounted read-only at /screenshots
 
 # Everything suit creates at runtime sits under $SUIT_DATA.
 SUIT_PROJECTS="$SUIT_DATA/projects"     # per project: plans/ scratch/ state/

@@ -1,5 +1,5 @@
-# run.sh: start a container with the project mounted. Isolation flags live here once,
-# and `suit doctor --deep` tests the very same flags.
+# run.sh: start an agent in a container with the project mounted.
+# Isolation flags live here once, and `suit doctor --deep` tests the very same flags.
 
 # Fills the global array SUIT_HARDEN with the flags every container gets.
 suit_harden_flags() {
@@ -7,43 +7,126 @@ suit_harden_flags() {
   SUIT_HARDEN=(
     --userns=keep-id --user "$uid:$gid"             # files written to mounts belong to you
     --cap-drop ALL --security-opt no-new-privileges
-    --tmpfs "/home/node:rw,exec,nosuid,nodev,mode=1777"
+    --tmpfs "/home/node:rw,exec,nosuid,nodev,mode=1777"   # podman rejects uid=/gid= here
     --tmpfs /tmp:rw,exec,nosuid,nodev,mode=1777
     -e HOME=/home/node
   )
 }
 
-# suit run [-r|-w] [dir] [-- command...]      (default: read-only, current directory, bash)
+suit_runners() {
+  local d
+  for d in "$SUIT_LIB"/runners/*/; do
+    [[ -f "$d/runner.sh" ]] && basename "$d"
+  done
+  return 0
+}
+
+# Sets RUNNER_NAME and RUNNER_DIR, then sources the runner's declarations.
+suit_load_runner() {
+  local name="$1" f="$SUIT_LIB/runners/$1/runner.sh"
+  if [[ ! -f $f ]]; then
+    echo "suit: unknown agent '$name'. Available: $(suit_runners | paste -sd' ')" >&2
+    return 1
+  fi
+  RUNNER_NAME="$name"
+  RUNNER_DIR="$SUIT_LIB/runners/$name"
+  # shellcheck disable=SC1090
+  source "$f"
+}
+
+# suit run [-a agent] [-r|-w] [-x] [-R path] [-W path] [dir] [agent args...] [-- agent args...]
+# -x runs the arguments as a command in the container instead of starting the agent.
+# Defaults: opencode, read-only, current directory (or SUIT_DEFAULT_DIR).
 suit_run() {
-  local mode=ro dir="" img="$SUIT_IMAGE_PREFIX-base"
-  local -a cmd=(bash) tty=()
+  local mode=ro exec=0 dir="" real agent="$SUIT_RUNNER" spec m p abs rel key run img rc=0
+  local -a subs=() subnotes=() submounts=() args=() tty=() extra=() cmd=()
+  local -a SUIT_MOUNT_NOTES=() RUNNER_MOUNTS=()
 
   while (( $# )); do
     case "$1" in
       -r|--ro) mode=ro ;;
       -w|--rw) mode=rw ;;
-      --)      shift; (( $# )) && cmd=("$@"); break ;;
-      -*)      echo "suit run: unknown flag '$1'" >&2; return 2 ;;
-      *)
-        if [[ -z $dir ]]; then dir="$1"
-        else echo "suit run: unexpected argument '$1' (capabilities arrive in a later step)" >&2; return 2; fi ;;
+      -x|--exec) exec=1 ;;
+      -a|--agent)
+        (( $# >= 2 )) || { echo "suit run: $1 needs a name" >&2; return 2; }
+        agent="$2"; shift ;;
+      -R|--ro-dir|-W|--rw-dir)
+        (( $# >= 2 )) || { echo "suit run: $1 needs a path" >&2; return 2; }
+        case "$1" in -R|--ro-dir) subs+=("ro:$2") ;; *) subs+=("rw:$2") ;; esac
+        shift ;;
+      --) shift; args+=("$@"); break ;;
+      *)  if [[ -z $dir && $1 != -* ]]; then dir="$1"; else args+=("$1"); fi ;;
     esac
     shift
   done
 
-  dir="$(realpath -e -- "${dir:-.}" 2>/dev/null)" || {
-    echo "suit run: '${dir:-.}' is not a directory (capabilities arrive in a later step)" >&2; return 1; }
+  dir="${dir:-${SUIT_DEFAULT_DIR:-.}}"
+  real="$(realpath -e -- "$dir" 2>/dev/null)" || {
+    echo "suit run: '$dir' is not a directory" >&2; return 1; }
+  dir="$real"
   if [[ $dir == / || $dir == "$HOME" ]]; then
     echo "suit run: refusing to mount '$dir' (too broad). Use a project folder." >&2; return 1
   fi
 
-  command -v "$SUIT_ENGINE" >/dev/null 2>&1 || { echo "suit run: engine '$SUIT_ENGINE' not found" >&2; return 1; }
-  suit_engine_env
-  engine image exists "$img" 2>/dev/null || { echo "suit run: image $img not built. Run: suit rebuild base" >&2; return 1; }
+  for spec in "${subs[@]}"; do
+    m="${spec%%:*}"; p="${spec#*:}"
+    [[ $p == /* ]] || p="$dir/$p"
+    abs="$(realpath -e -- "$p" 2>/dev/null)" || { echo "suit run: no such path: $p" >&2; return 1; }
+    [[ "$abs" == "$dir"/* ]] || { echo "suit run: $abs is not inside $dir" >&2; return 1; }
+    rel="${abs#"$dir"/}"
+    submounts+=(-v "$abs:/workspace/$rel:$m")
+    subnotes+=("$rel|$([[ $m == ro ]] && echo READ-ONLY || echo WRITABLE)")
+  done
 
-  [[ -t 0 && -t 1 ]] && tty=(-it)
+  command -v "$SUIT_ENGINE" >/dev/null 2>&1 || { echo "suit run: engine '$SUIT_ENGINE' not found" >&2; return 1; }
+  suit_load_runner "$agent" || return 1
+  suit_engine_env
+  img="$SUIT_IMAGE_PREFIX-$RUNNER_NAME"
+  engine image exists "$img" 2>/dev/null || {
+    echo "suit run: image $img not built. Run: suit rebuild $RUNNER_NAME" >&2; return 1; }
+
+  suit_make_dirs
+  key="$(suit_project_key "$dir")"
+  mkdir -p "$SUIT_PROJECTS/$key/scratch"
+  run="$(mktemp -d "$SUIT_TMP/run.XXXXXX")"
+
+  SUIT_MOUNT_NOTES+=(
+    "/workspace: the project ($([[ $mode == ro ]] && echo read-only || echo writable))"
+    "/scratch: persistent scratch space for this project. It survives restarts and is shared with other agents on the project."
+    "/tmp: private to this session, wiped on exit"
+  )
+  local shots=()
+  if [[ -n "${SUIT_SCREENSHOTS:-}" && -d "$SUIT_SCREENSHOTS" ]]; then
+    shots=(-v "$SUIT_SCREENSHOTS:/screenshots:ro")
+    SUIT_MOUNT_NOTES+=("/screenshots: the user's screenshots (read-only). Refer to them by path.")
+  fi
+
+  suit_instructions "$mode" "${subnotes[@]}" > "$run/INSTRUCTIONS"
+  runner_prepare "$run"
+
+  if [[ -n "${SUIT_HEADLESS:-}" ]]; then
+    cmd=("${RUNNER_HEADLESS[@]}")
+  else
+    cmd=("${RUNNER_INTERACTIVE[@]}")
+    [[ -t 0 && -t 1 ]] && tty=(-it)
+  fi
+  if (( exec )); then            # -x: run the given command instead of the agent (default: bash)
+    if (( ${#args[@]} )); then cmd=("${args[@]}"); else cmd=(bash); fi
+    args=()
+  fi
+  [[ -n "${SUIT_NAME:-}" ]] && extra+=(--name "$SUIT_NAME")
+
   suit_harden_flags
-  engine run "${tty[@]}" --rm "${SUIT_HARDEN[@]}" \
-    -v "$dir:/workspace:$mode" -w /workspace \
-    "$img" "${cmd[@]}"
+  engine run "${tty[@]}" --rm "${extra[@]}" "${SUIT_HARDEN[@]}" \
+    -e TERM=xterm-256color -e COLORTERM=truecolor -e LANG=C.UTF-8 \
+    -v "$dir:/workspace:$mode" "${submounts[@]}" \
+    -v "$SUIT_PROJECTS/$key/scratch:/scratch" \
+    "${shots[@]}" \
+    "${RUNNER_MOUNTS[@]}" \
+    -v "$run/INSTRUCTIONS:$RUNNER_INSTRUCTIONS:ro" \
+    -w /workspace \
+    "$img" "${cmd[@]}" "${args[@]}" || rc=$?
+
+  rm -rf "$run"
+  return "$rc"
 }
