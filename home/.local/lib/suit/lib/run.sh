@@ -38,8 +38,8 @@ suit_load_runner() {
 # -x runs the arguments as a command in the container instead of starting the agent.
 # Defaults: opencode, read-only, current directory (or SUIT_DEFAULT_DIR).
 suit_run() {
-  local mode=ro exec=0 dir="" real agent="$SUIT_RUNNER" spec m p abs rel key run img rc=0
-  local -a subs=() subnotes=() submounts=() args=() tty=() extra=() cmd=()
+  local mode=ro exec=0 dir="" real agent="$SUIT_RUNNER" spec m p abs rel key run img hint rc=0
+  local -a subs=() subnotes=() submounts=() args=() tty=() extra=() cmd=() caps=()
   local -a SUIT_MOUNT_NOTES=() RUNNER_MOUNTS=()
 
   while (( $# )); do
@@ -55,7 +55,14 @@ suit_run() {
         case "$1" in -R|--ro-dir) subs+=("ro:$2") ;; *) subs+=("rw:$2") ;; esac
         shift ;;
       --) shift; args+=("$@"); break ;;
-      *)  if [[ -z $dir && $1 != -* ]]; then dir="$1"; else args+=("$1"); fi ;;
+      *)
+        if [[ -z $dir && $1 =~ ^[a-z0-9_]+$ ]] && suit_cap_dir "$1" >/dev/null; then
+          caps+=("$1")                    # a capability name, given before the directory
+        elif [[ -z $dir && $1 != -* ]]; then
+          dir="$1"
+        else
+          args+=("$1")
+        fi ;;
     esac
     shift
   done
@@ -82,8 +89,13 @@ suit_run() {
   suit_load_runner "$agent" || return 1
   suit_engine_env
   img="$SUIT_IMAGE_PREFIX-$RUNNER_NAME"
+  hint="suit rebuild $RUNNER_NAME"
+  if (( ${#caps[@]} )); then
+    img="$img-$(suit_mix_key "${caps[@]}")"
+    hint="suit mix -a $RUNNER_NAME ${caps[*]}"
+  fi
   engine image exists "$img" 2>/dev/null || {
-    echo "suit run: image $img not built. Run: suit rebuild $RUNNER_NAME" >&2; return 1; }
+    echo "suit run: image $img not built. Run: $hint" >&2; return 1; }
 
   suit_make_dirs
   key="$(suit_project_key "$dir")"

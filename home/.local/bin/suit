@@ -11,6 +11,9 @@ source "$SUIT_LIB/lib/paths.sh"
 source "$SUIT_LIB/lib/util.sh"
 source "$SUIT_LIB/lib/help.sh"
 source "$SUIT_LIB/lib/instructions.sh"
+source "$SUIT_LIB/lib/capabilities.sh"
+source "$SUIT_LIB/lib/mix.sh"
+source "$SUIT_LIB/lib/mix.sh"
 source "$SUIT_LIB/lib/run.sh"
 source "$SUIT_LIB/lib/rebuild.sh"
 source "$SUIT_LIB/lib/doctor.sh"
@@ -29,8 +32,8 @@ case "$cmd" in
   doctor)         shift; suit_doctor "$@" ;;
   run)            shift; suit_run "$@" ;;
   rebuild)        shift; suit_rebuild "$@" ;;
-  mix)            shift; not_yet mix ;;
-  list)           shift; not_yet list ;;
+  mix)            shift; suit_mix "$@" ;;
+  list)           shift; suit_list ;;
   remove)         shift; not_yet remove ;;
   plan)           shift; not_yet plan ;;
   dispatch)       shift; not_yet dispatch ;;

@@ -1,4 +1,5 @@
 # instructions.sh: builds the AGENTS.md the agent reads at startup.
+# Reads SUIT_MOUNT_NOTES (array), caps (array) and RUNNER_DIR from the caller. Prints to stdout.
 
 # suit_instructions <ro|rw> [rel|STATE ...]
 # Reads SUIT_MOUNT_NOTES (array) and RUNNER_DIR from the caller. Prints to stdout.
@@ -27,6 +28,14 @@ suit_instructions() {
   base="$SUIT_CONFIG/notes/base.md"                 # your copy wins over the shipped one
   [[ -f $base ]] || base="$SUIT_LIB/base/base.md"
   [[ -f $base ]] && cat "$base"
+
+  if (( ${#caps[@]} )); then
+    printf '\n# Capabilities this session\nThese tools are installed in this container, in addition to the base tools.\n'
+    for n in $(printf '%s\n' "${caps[@]}" | sort -u); do
+      printf '\n## %s\n' "$n"
+      cat "$(suit_cap_dir "$n")/capability.md"
+    done
+  fi
 
   if [[ -f "$RUNNER_DIR/notes.md" ]]; then
     printf '\n'
