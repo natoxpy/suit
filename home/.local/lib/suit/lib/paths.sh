@@ -1,0 +1,47 @@
+# paths.sh: every host path and engine setting lives here, and only here.
+# Sourced by bin/suit. Do not run directly.
+
+SUIT_CONFIG="${SUIT_CONFIG:-${XDG_CONFIG_HOME:-$HOME/.config}/suit}"
+
+# User settings (engine, URLs, caps, keys). Plain file, never in the repo.
+# shellcheck disable=SC1091
+if [[ -f "$SUIT_CONFIG/suit.env" ]]; then
+  source "$SUIT_CONFIG/suit.env" || echo "suit: warning: problem reading $SUIT_CONFIG/suit.env, using defaults" >&2
+fi
+
+SUIT_DATA="${SUIT_DATA:-${XDG_DATA_HOME:-$HOME/.local/share}/suit}"
+SUIT_ENGINE="${SUIT_ENGINE:-podman}"
+SUIT_IMAGE_PREFIX="${SUIT_IMAGE_PREFIX:-localhost/suit}"   # images: <prefix>-base, <prefix>-<mix>
+
+# Everything suit creates at runtime sits under $SUIT_DATA.
+SUIT_PROJECTS="$SUIT_DATA/projects"     # per project: plans/ scratch/ state/
+SUIT_AGENTS="$SUIT_DATA/agents"         # per runner data, never shared between runners
+SUIT_GUARD="$SUIT_DATA/guard"           # approvals, usage log; never mounted into containers
+SUIT_TMP="$SUIT_DATA/tmp"               # container /tmp
+SUIT_STORE="$SUIT_DATA/containers/storage"
+SUIT_STORE_CONF="$SUIT_DATA/containers/storage.conf"
+SUIT_RUNROOT="${XDG_RUNTIME_DIR:-/tmp}/suit-containers"
+
+# Capabilities are searched in your config first, then in the shipped set.
+SUIT_CAP_DIRS=("$SUIT_CONFIG/capabilities" "$SUIT_LIB/capabilities")
+
+suit_make_dirs() {
+  mkdir -p "$SUIT_CONFIG" "$SUIT_PROJECTS" "$SUIT_AGENTS" "$SUIT_GUARD" \
+           "$SUIT_TMP" "$(dirname "$SUIT_STORE")" "$SUIT_RUNROOT"
+}
+
+# Podman: keep images and containers in our own store, not the global one.
+suit_engine_env() {
+  [[ "$SUIT_ENGINE" == podman ]] || return 0
+  suit_make_dirs
+  local want
+  want="$(printf '[storage]\ndriver = "overlay"\ngraphroot = "%s"\nrunroot = "%s"\n' \
+          "$SUIT_STORE" "$SUIT_RUNROOT")"
+  if [[ "$(cat "$SUIT_STORE_CONF" 2>/dev/null)" != "$want" ]]; then
+    printf '%s\n' "$want" > "$SUIT_STORE_CONF"
+  fi
+  export CONTAINERS_STORAGE_CONF="$SUIT_STORE_CONF"
+}
+
+# Always call the engine through this, never the bare command name.
+engine() { "$SUIT_ENGINE" "$@"; }
