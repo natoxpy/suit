@@ -204,8 +204,13 @@ suit_run() {
   plans="${SUIT_PLANS_DIR:-$(suit_plans_dir "$dir")}"
   pdata="$(dirname "$plans")"
   mkdir -p "$plans" "$pdata/scratch"
+  suit_tmp_sweep # run folders left behind by a suit that was killed
   run="$(mktemp -d "$SUIT_TMP/run.XXXXXX")"
   SUIT_CLEANUP+=("$run")
+  # Hold a lock on the run folder while this run lives, so a sweep never takes a live one.
+  local runlock
+  exec {runlock}>"$run/.lock"
+  flock -n "$runlock" || true
 
   SUIT_MOUNT_NOTES+=(
     "/workspace: the project ($([[ $mode == ro ]] && echo read-only || echo writable))"
@@ -273,5 +278,6 @@ suit_run() {
     -w /workspace \
     "$img" "${cmd[@]}" "${args[@]}" || rc=$?
   suit_state_save_logins
+  if [[ $net == model ]]; then suit_net_report "$run" "${SUIT_PLAN_ID:-session} ($RUNNER_NAME, ${dir##*/})"; fi
   return "$rc"
 }

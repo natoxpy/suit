@@ -10,6 +10,7 @@
 #   done (default) | failed | blocked: set that status    none: leave the status alone
 #   slow:N: wait N seconds (or until stopped), then done
 # FAKE_EVENTS=FILE: the agent prints FILE (JSON events, like the real agents in plan runs).
+# FAKE_REFUSE="a.com b.com": the proxy (run -d) logs these as refused, like tinyproxy does.
 # Overlay mounts (-v SRC:DST:O,upperdir=UPPER,...) are acted out on the UPPER folder:
 #   FAKE_STATE_WRITE=1     the agent writes a transcript.jsonl into every overlay
 #   FAKE_REFRESH=REL       the agent rewrites SRC/REL (a login file) in UPPER/REL
@@ -101,6 +102,14 @@ case "${1:-}" in
     done
     if [[ " $* " == *" -d "* ]]; then # a helper in the background (the proxy)
       [[ -n $name ]] && touch "$D/alive/$name"
+      for ((i = 0; i < ${#args[@]}; i++)); do
+        if [[ ${args[i]} == -v && ${args[i + 1]} == *:/log ]]; then
+          for h in ${FAKE_REFUSE:-}; do
+            printf 'NOTICE    Nov 27 02:17:21.933 [1]: Proxying refused on filtered domain "%s"\n' "$h" \
+              >>"${args[i + 1]%:/log}/proxy.log"
+          done
+        fi
+      done
       exit 0
     fi
     [[ -n $name ]] && touch "$D/alive/$name"

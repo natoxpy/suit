@@ -6,7 +6,8 @@ RUNNER_HEADLESS=(claude -p)
 RUNNER_INSTRUCTIONS=/home/node/.claude/CLAUDE.md
 # Hosts the agent needs in network mode 'model'. A starting list: if something fails,
 # look for refused hosts in ~/.local/share/suit/logs/proxy.log. Log in once with -n open.
-RUNNER_HOSTS=(api.anthropic.com)
+# platform.claude.com: Claude Code contacts it too (seen refused in the proxy log).
+RUNNER_HOSTS=(api.anthropic.com platform.claude.com)
 # Plan runs have nobody to answer permission prompts. The container is the sandbox: the
 # plan's mode and network (and your approval for rw/open) are the real limits.
 # --output-format stream-json --verbose: every step goes to the plan's log as a JSON line,

@@ -24,3 +24,22 @@ suit_project_key() {
   p="$(realpath -e -- "$1")"
   printf '%s-%s' "$(basename "$p")" "$(printf '%s' "$p" | sha1sum | cut -c1-6)"
 }
+
+# suit_tmp_sweep   removes run and mix folders in $SUIT_TMP that a killed suit left behind
+# (a crash, kill -9, a reboot: the EXIT trap never ran). A run folder is only taken if nobody
+# holds its .lock (every live run does) and it is older than 10 minutes; a mix folder (no lock;
+# builds never take that long) when it is older than a day.
+suit_tmp_sweep() {
+  local d
+  for d in "$SUIT_TMP"/run.* "$SUIT_TMP"/mix.*; do
+    [[ -d $d && ! -L $d ]] || continue
+    if [[ ${d##*/} == run.* ]]; then
+      [[ -n "$(find "$d" -maxdepth 0 -mmin +10)" ]] || continue
+      [[ ! -e $d/.lock ]] || flock -n "$d/.lock" true || continue # still in use
+    else
+      [[ -n "$(find "$d" -maxdepth 0 -mmin +1440)" ]] || continue
+    fi
+    rm -rf -- "$d" 2>/dev/null || engine unshare rm -rf -- "$d" 2>/dev/null || true
+  done
+  return 0
+}

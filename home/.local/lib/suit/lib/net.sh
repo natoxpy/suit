@@ -31,14 +31,14 @@ suit_net_hosts() {
 suit_net_proxy() {
   local run="$1" name ip
   name="suit-proxy-${run##*.}" # run.Ab12Cd -> suit-proxy-Ab12Cd
-  mkdir -p "$SUIT_DATA/logs"
+  mkdir -p "$run/proxylog" # this run's own proxy log; suit_net_report reads it afterwards
   suit_net_networks
 
   SUIT_CLEANUP_CONTAINERS+=("$name")
   engine run -d --rm --name "$name" "${SUIT_HARDEN[@]}" \
     --network "$SUIT_NET_EGRESS" --network "$SUIT_NET_INTERNAL" \
     -v "$run/allowed-hosts:/etc/tinyproxy/filter:ro" \
-    -v "$SUIT_DATA/logs:/log" \
+    -v "$run/proxylog:/log" \
     "$SUIT_IMAGE_PREFIX-proxy" >/dev/null
 
   # Use the proxy's address on the internal network, so the agent needs no DNS.
@@ -54,4 +54,27 @@ suit_net_proxy() {
   SUIT_NET_FLAGS=(--network "$SUIT_NET_INTERNAL"
     -e "HTTP_PROXY=$SUIT_PROXY" -e "HTTPS_PROXY=$SUIT_PROXY" -e "NO_PROXY=localhost,127.0.0.1"
     -e "http_proxy=$SUIT_PROXY" -e "https_proxy=$SUIT_PROXY" -e "no_proxy=localhost,127.0.0.1")
+}
+
+# suit_net_report RUN LABEL   after a run in network mode 'model': says which hosts the proxy
+# refused (on stderr, so a plan run puts it in the plan's log, a session shows it at the end),
+# and adds them to $SUIT_DATA/logs/proxy.log, a short history trimmed to its last 1000 lines.
+suit_net_report() {
+  local run="$1" label="$2" hist="$SUIT_DATA/logs/proxy.log" h list
+  local -a hosts=()
+  [[ -f $run/proxylog/proxy.log ]] || return 0
+  # tinyproxy writes: NOTICE ... Proxying refused on filtered domain "example.org"
+  mapfile -t hosts < <(sed -n 's/.*Proxying refused on filtered domain "\([^"]*\)".*/\1/p' \
+    "$run/proxylog/proxy.log" | sort -u)
+  ((${#hosts[@]})) || return 0
+  list="$(printf '%s, ' "${hosts[@]}")" # "a, b, " ...
+  echo "suit: the proxy refused: ${list%, } (add them to SUIT_NET_ALLOW in suit.env if they are needed)" >&2
+  mkdir -p "${hist%/*}"
+  for h in "${hosts[@]}"; do
+    printf '%s %s refused %s\n' "$(date '+%F %T')" "$label" "$h" >>"$hist"
+  done
+  if (($(wc -l <"$hist") > 1000)); then
+    tail -n 1000 -- "$hist" >"$hist.new" && mv -- "$hist.new" "$hist"
+  fi
+  return 0
 }
