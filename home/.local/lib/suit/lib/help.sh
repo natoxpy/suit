@@ -28,6 +28,7 @@ ${C_B}Commands${C_R}
 ${C_B}Run flags${C_R}
   ${C_C}-w${C_R}, --rw          mount the project writable (the default is read-only; -r, --ro forces that)
   ${C_C}-a${C_R}, --agent NAME  which agent to start (default: ${SUIT_RUNNER})
+  ${C_C}-n${C_R}, --net MODE    network: open (internet) or none (default: ${SUIT_NET})
   ${C_C}-x${C_R}, --exec        run a command in the container instead of the agent (bare -x gives a shell)
   ${C_C}-R${C_R}, --ro-dir P    keep sub-path P read-only inside a writable project
   ${C_C}-W${C_R}, --rw-dir P    make sub-path P writable inside a read-only project

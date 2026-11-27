@@ -54,12 +54,12 @@ suit_mount_refused() {
   fi
 }
 
-# suit run [-a agent] [-r|-w] [-x] [-R path] [-W path] [dir] [agent args...] [-- agent args...]
+# suit run [-a agent] [-r|-w] [-x] [-n mode] [-R path] [-W path] [dir] [agent args...] [-- agent args...]
 # -x runs the arguments as a command in the container instead of starting the agent.
 # Defaults: opencode, read-only, current directory (or SUIT_DEFAULT_DIR).
 suit_run() {
-  local mode=ro exec=0 dir="" real why agent="$SUIT_RUNNER" spec m p abs rel key run img hint rc=0
-  local -a subs=() subnotes=() submounts=() args=() tty=() extra=() cmd=() caps=()
+  local mode=ro exec=0 dir="" real why agent="$SUIT_RUNNER" net="$SUIT_NET" spec m p abs rel key run img hint rc=0
+  local -a subs=() subnotes=() submounts=() args=() tty=() extra=() cmd=() caps=() netflags=()
   local -a SUIT_MOUNT_NOTES=() RUNNER_MOUNTS=()
 
   while (( $# )); do
@@ -70,6 +70,9 @@ suit_run() {
       -a|--agent)
         (( $# >= 2 )) || { echo "suit run: $1 needs a name" >&2; return 2; }
         agent="$2"; shift ;;
+      -n|--net)
+        (( $# >= 2 )) || { echo "suit run: $1 needs a mode (open, none)" >&2; return 2; }
+        net="$2"; shift ;;
       -R|--ro-dir|-W|--rw-dir)
         (( $# >= 2 )) || { echo "suit run: $1 needs a path" >&2; return 2; }
         case "$1" in -R|--ro-dir) subs+=("ro:$2") ;; *) subs+=("rw:$2") ;; esac
@@ -86,6 +89,13 @@ suit_run() {
     esac
     shift
   done
+
+  case "$net" in
+    open) ;;
+    none) netflags=(--network=none) ;;
+    model) echo "suit run: network mode 'model' is not implemented yet. Use open or none." >&2; return 1 ;;
+    *) echo "suit run: unknown network mode '$net' (use open or none)" >&2; return 2 ;;
+  esac
 
   dir="${dir:-${SUIT_DEFAULT_DIR:-.}}"
   real="$(realpath -e -- "$dir" 2>/dev/null)" || {
@@ -146,11 +156,13 @@ suit_run() {
   if (( exec )); then            # -x: run the given command instead of the agent (default: bash)
     if (( ${#args[@]} )); then cmd=("${args[@]}"); else cmd=(bash); fi
     args=()
+  elif [[ $net == none ]]; then
+    echo "suit run: note: with no network the agent cannot reach its model." >&2
   fi
   [[ -n "${SUIT_NAME:-}" ]] && extra+=(--name "$SUIT_NAME")
 
   suit_harden_flags
-  engine run "${tty[@]}" --rm "${extra[@]}" "${SUIT_HARDEN[@]}" \
+  engine run "${tty[@]}" --rm "${extra[@]}" "${SUIT_HARDEN[@]}" "${netflags[@]}" \
     -e TERM=xterm-256color -e COLORTERM=truecolor -e LANG=C.UTF-8 \
     -v "$dir:/workspace:$mode" "${submounts[@]}" \
     -v "$SUIT_PROJECTS/$key/scratch:/scratch" \

@@ -2,7 +2,7 @@
 # (mounted at the runner's RUNNER_INSTRUCTIONS path: AGENTS.md, CLAUDE.md, ...).
 
 # suit_instructions <ro|rw> [rel|STATE ...]
-# Reads SUIT_MOUNT_NOTES (array), caps (array) and RUNNER_DIR from the caller. Prints to stdout.
+# Reads SUIT_MOUNT_NOTES (array), caps (array), net and RUNNER_DIR from the caller. Prints to stdout.
 suit_instructions() {
   local mode="$1" n base
   shift
@@ -24,6 +24,12 @@ suit_instructions() {
   printf '# Mounts this session\n'
   for n in "${SUIT_MOUNT_NOTES[@]}"; do printf -- '- %s\n' "$n"; done
   printf '\n'
+
+  printf '# Network this session\n'
+  case "$net" in
+    open) printf 'Internet works. Host services are at host.containers.internal.\n\n' ;;
+    none) printf 'No network at all. Do not try to download anything or reach any host; say so if the task needs it.\n\n' ;;
+  esac
 
   base="$SUIT_CONFIG/notes/base.md"                 # your copy wins over the shipped one
   [[ -f $base ]] || base="$SUIT_LIB/base/base.md"

@@ -13,7 +13,7 @@ You are inside a container (Arch Linux, non-root), not the user's host. "Mounts 
 - Home is temporary and wiped on exit. Installs into it don't persist.
 
 ## Network and credentials
-- Internet works. Host services are at host.containers.internal.
+- See "Network this session" above for what you can reach.
 - No git credentials or SSH keys: you can commit but not push.
 
 ## Untrusted content

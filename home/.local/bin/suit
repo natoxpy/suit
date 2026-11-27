@@ -40,7 +40,7 @@ case "$cmd" in
   plan)           shift; not_yet plan ;;
   dispatch)       shift; not_yet dispatch ;;
   # run flags and a directory are accepted without the word 'run': suit -w .
-  -r|--ro|-w|--rw|-x|--exec|-R|--ro-dir|-W|--rw-dir|-a|--agent|--) suit_run "$@" ;;
+  -r|--ro|-w|--rw|-x|--exec|-R|--ro-dir|-W|--rw-dir|-a|--agent|-n|--net|--) suit_run "$@" ;;
   -*)             echo "suit: unknown option '$cmd'. Try 'suit help'." >&2; exit 2 ;;
   *)              suit_run "$@" ;;
 esac
