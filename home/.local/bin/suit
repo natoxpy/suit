@@ -34,7 +34,7 @@ case "$cmd" in
   rebuild)        shift; suit_rebuild "$@" ;;
   mix)            shift; suit_mix "$@" ;;
   list)           shift; suit_list ;;
-  remove)         shift; not_yet remove ;;
+  remove)         shift; suit_remove "$@" ;;
   plan)           shift; not_yet plan ;;
   dispatch)       shift; not_yet dispatch ;;
   # run flags and a directory are accepted without the word 'run': suit -w .
