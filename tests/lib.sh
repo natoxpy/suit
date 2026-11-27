@@ -16,7 +16,8 @@ done < <(compgen -v SUIT_)
 unset INVOCATION_ID # set under systemd; the dispatcher would think it runs as a service
 
 T="$(mktemp -d "${TMPDIR:-/tmp}/suit-test.XXXXXX")"
-trap 'chmod -R u+w "$T" 2>/dev/null; rm -rf "$T"' EXIT
+DISPATCHER="" # pid of a dispatcher started by start_dispatcher (its own process group)
+trap '[[ -n $DISPATCHER ]] && kill -KILL -- "-$DISPATCHER" 2>/dev/null; chmod -R u+w "$T" 2>/dev/null; rm -rf "$T"' EXIT
 export HOME="$T/home"
 export XDG_CONFIG_HOME="$HOME/.config" XDG_DATA_HOME="$HOME/.local/share" XDG_RUNTIME_DIR="$T/run"
 export NO_COLOR=1
@@ -53,11 +54,15 @@ project() {
   printf '%s\n' "$HOME/$1"
 }
 
-# plans_of DIR   prints (and creates) the plans folder of the project DIR
+# plans_of DIR   prints (and creates) the plans folder of the project DIR. Like suit does when
+# you use a project, it records the project's folder in projects/<key>/root, which is how the
+# dispatcher finds it.
 plans_of() {
-  local key
-  key="$(basename "$1")-$(printf '%s' "$(realpath -e "$1")" | sha1sum | cut -c1-6)"
+  local real key
+  real="$(realpath -e "$1")"
+  key="$(basename "$real")-$(printf '%s' "$real" | sha1sum | cut -c1-6)"
   mkdir -p "$XDG_DATA_HOME/suit/projects/$key/plans"
+  printf '%s\n' "$real" >"$XDG_DATA_HOME/suit/projects/$key/root"
   printf '%s\n' "$XDG_DATA_HOME/suit/projects/$key/plans"
 }
 
@@ -90,6 +95,42 @@ agent_call() { grep '^run ' "$FAKE_DIR/calls" | grep -v -- ' -d ' | tail -n 1; }
 
 # calls   prints every podman call so far
 calls() { cat "$FAKE_DIR/calls" 2>/dev/null; }
+
+# wait_until SECONDS CMD...   runs CMD every 0.2 s until it succeeds; fails the test after SECONDS
+wait_until() {
+  local limit="$1" i
+  shift
+  for ((i = 0; i < limit * 5; i++)); do
+    if "$@"; then return 0; fi
+    sleep 0.2
+  done
+  fail "timed out after ${limit}s waiting for: $*"
+}
+
+# has_status FILE STATUS   succeeds if the plan's header says STATUS (for wait_until)
+has_status() { [[ "$(status_of "$1")" == "$2" ]]; }
+
+# fast_dispatch   makes the dispatcher look every second (written to suit.env)
+fast_dispatch() { echo "SUIT_DISPATCH_INTERVAL=1" >>"$XDG_CONFIG_HOME/suit/suit.env"; }
+
+# start_dispatcher [args]   starts `suit dispatch` in the background, output in $T/dispatch.out.
+# setsid gives it its own process group, so the test can always kill it and its plan runs.
+start_dispatcher() {
+  setsid "$SUIT" dispatch "$@" >"$T/dispatch.out" 2>&1 &
+  DISPATCHER=$!
+  wait_until 5 test -f "$XDG_DATA_HOME/suit/guard/dispatch/pid"
+}
+
+# stop_dispatcher   asks it to drain (SIGTERM) and waits; its exit code goes to DISPATCH_RC
+stop_dispatcher() {
+  kill -TERM "$DISPATCHER" 2>/dev/null || true
+  DISPATCH_RC=0
+  wait "$DISPATCHER" || DISPATCH_RC=$?
+  DISPATCHER=""
+}
+
+# dispatch_log   prints what the dispatcher wrote so far
+dispatch_log() { cat "$T/dispatch.out" 2>/dev/null; }
 
 # status_of FILE   prints the status: line of a plan's header
 status_of() { awk '/^---$/ { if (++h == 2) exit; next } h == 1 && /^status:/ { print $2; exit }' "$1"; }
