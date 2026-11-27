@@ -32,6 +32,8 @@ suit_cap_desc() {
 
 # suit list
 suit_list() {
+  suit_list_agents
+  echo
   local name dir src desc
   local -a names=()
   mapfile -t names < <(suit_cap_names)
@@ -63,13 +65,27 @@ suit_list_images() {
       key="${rest#*-}"
       label="$agent + ${key//-/ }"
     else
-      label="$agent"
+      label="$agent (no capabilities)"
     fi
-    (( shown )) || { echo; echo "Images"; shown=1; }
+    (( shown )) || { echo; echo "Built images (agent + capabilities)"; shown=1; }
 
     stale=""
     suit_image_stale "$repo" && stale="  (stale: run suit rebuild)"
     printf '  %-34s %s%s\n' "$label" "$size" "$stale"
   done < <(engine images --format '{{.Repository}} {{.Size}}' 2>/dev/null | sort)
   return 0
+}
+
+# suit_list_agents   prints the agents (runners), whether their image is built, and the default
+suit_list_agents() {
+  local r desc mark built
+  suit_engine_env
+  echo "Agents"
+  for r in $(suit_runners); do
+    desc="$(head -n 1 "$SUIT_LIB/runners/$r/description" 2>/dev/null || true)"
+    mark=""
+    [[ $r == "$SUIT_RUNNER" ]] && mark=" (default)"
+    if engine image exists "$SUIT_IMAGE_PREFIX-$r" 2>/dev/null; then built="built"; else built="not built"; fi
+    printf '  %s%-10s%s %-10s %s%s\n' "$C_C" "$r" "$C_R" "$built" "$desc" "$mark"
+  done
 }
