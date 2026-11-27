@@ -278,6 +278,35 @@ suit_plan_wait_reason() {
   return 0
 }
 
+# suit_plan_container ID   prints the name of the container a plan run uses
+suit_plan_container() {
+  printf 'suit-plan-%s\n' "${1//[^a-zA-Z0-9_.-]/-}"
+}
+
+# suit_plan_alive ID   succeeds if the plan's container exists (the run is really going on)
+suit_plan_alive() {
+  suit_engine_env
+  engine container exists "$(suit_plan_container "$1")" 2>/dev/null
+}
+
+# suit_plan_reconcile PLANS   marks failed the in-progress plans whose run has died (a reboot,
+# a crash): no container is left, so nothing will ever finish them.
+suit_plan_reconcile() {
+  local plans="$1" f id log
+  for f in "$plans"/*.md; do
+    suit_plan_file_ok "$f" || continue
+    suit_plan_read "$f"
+    [[ $PLAN_status == in-progress ]] || continue
+    id="${f##*/}"; id="${id%.md}"
+    suit_plan_alive "$id" && continue
+    log="$(dirname "$plans")/logs/$id.log"
+    mkdir -p "${log%/*}"
+    suit_plan_set_status "$f" failed
+    echo "$(date '+%F %T') $id: interrupted (no container found); set to failed" | tee -a "$log"
+  done
+  return 0
+}
+
 # suit_plan_block FILE LOG REASON   the plan cannot run as written: mark it blocked and say why.
 suit_plan_block() {
   local id="${1##*/}"
@@ -347,7 +376,8 @@ suit_plan_run() {
   # These locals are seen by suit_run (bash passes a caller's locals down), so no subshell is
   # needed and suit's cleanup still removes the proxy and temp folders.
   local SUIT_HEADLESS=1 SUIT_PLAN_ID="$id" SUIT_PLANS_DIR="$plans"
-  local SUIT_NAME="suit-plan-${id//[^a-zA-Z0-9_.-]/-}"
+  local SUIT_NAME
+  SUIT_NAME="$(suit_plan_container "$id")"
   suit_run "${runargs[@]}" </dev/null >>"$log" 2>&1 || rc=$?
 
   st=""
@@ -387,7 +417,7 @@ suit_plan() {
 suit_plan_ls() {
   local dir="" filter="" a plans f id st short n dep first note flag prio
   local w=2 cols=0 avail s sum="" hid="" Y="" R="" m nt ag bad
-  local -A st_of=() mode_of=() net_of=() agent_of=() deps_of=() appr_of=() valid_of=() bad_of=() count=()
+  local -A st_of=() mode_of=() net_of=() agent_of=() deps_of=() appr_of=() valid_of=() bad_of=() alive_of=() count=()
   local -a ids=() rows=()
   local datep='20[0-9][0-9]-[0-9][0-9]-[0-9][0-9]-'   # ids start with a date; hidden in the list
 
@@ -423,6 +453,11 @@ suit_plan_ls() {
     bad_of[$id]="${bad%%$'\n'*}"        # first problem only
     appr_of[$id]=0
     if suit_plan_needs_approval; then appr_of[$id]=1; fi
+    alive_of[$id]=1
+    if [[ $PLAN_status == in-progress ]] && command -v "$SUIT_ENGINE" >/dev/null 2>&1 &&
+      ! suit_plan_alive "$id"; then
+      alive_of[$id]=0
+    fi
     valid_of[$id]=0
     if [[ $PLAN_status == approved ]] && suit_plan_approved "$plans" "$f"; then valid_of[$id]=1; fi
     count[$PLAN_status]=$(( ${count[$PLAN_status]:-0} + 1 ))
@@ -454,7 +489,9 @@ suit_plan_ls() {
         else
           prio=3; note="runs automatically (read-only, no internet)"
         fi ;;
-      in-progress) prio=1; note="running" ;;
+      in-progress)
+        prio=1; note="running"
+        if (( ! alive_of[$id] )); then flag=1; note="interrupted? no container running (the dispatcher will set it to failed)"; fi ;;
       approved)
         if (( valid_of[$id] )); then
           prio=2; note="approved, waiting for the dispatcher"

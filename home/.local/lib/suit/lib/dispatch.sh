@@ -30,7 +30,7 @@ suit_dispatch_roots() {
 
 suit_dispatch() {
   local max="${SUIT_DISPATCH_MAX:-1}" daily="${SUIT_DISPATCH_DAILY:-100}" every="${SUIT_DISPATCH_INTERVAL:-10}"
-  local root key plans f id job why started capped=0
+  local root key plans f id job why started lockfd capped=0
   local -a roots=()
   local -A pid_of=() rw_of=()      # running job "<key>/<id>" -> its pid / 1 if it writes
   local -A writing=()              # project key -> 1 while one of its writable plans runs
@@ -41,7 +41,15 @@ suit_dispatch() {
   (( $# == 0 || ${#roots[@]} )) || return 1
   suit_make_dirs
   mkdir -p "$SUIT_GUARD/dispatch"
+
+  # Only one dispatcher: a second one would start the same plans twice. Held until we exit.
+  exec {lockfd}>"$SUIT_GUARD/dispatch/lock"
+  flock -n "$lockfd" || { echo "suit dispatch: a dispatcher is already running" >&2; return 1; }
+
   suit_dispatch_log "dispatcher up: $max at a time, $daily starts per day, a look every ${every}s"
+  for root in "${roots[@]}"; do               # runs that died while no dispatcher was up
+    [[ -d $root ]] && suit_plan_reconcile "$SUIT_PROJECTS/$(suit_project_key "$root")/plans"
+  done
 
   while true; do
     # 1. Forget the jobs that have ended.
@@ -82,7 +90,9 @@ suit_dispatch() {
         capped=0
         echo "$job" >> "$started"
 
-        "$SUIT_SELF" plan -C "$root" run "$id" </dev/null &
+        # {lockfd}>&- : the plan does not inherit the dispatcher lock, so a new dispatcher can
+        # start (and see this run as alive) even if this one is stopped while plans still run.
+        "$SUIT_SELF" plan -C "$root" run "$id" </dev/null {lockfd}>&- &
         pid_of[$job]=$!
         rw_of[$job]=0
         if [[ ${PLAN_mode:-ro} == rw ]]; then rw_of[$job]=1; writing[$key]=1; fi
