@@ -38,7 +38,14 @@ if (( purge_config )); then
   safe_dir "$SUIT_CONFIG" || { echo "uninstall: '$SUIT_CONFIG' not found or unsafe; not deleting it." >&2; exit 1; }
 fi
 
+unit_on=0
+if command -v systemctl >/dev/null 2>&1 &&
+  { systemctl --user is-enabled suit-dispatch >/dev/null 2>&1 || systemctl --user is-active suit-dispatch >/dev/null 2>&1; }; then
+  unit_on=1
+fi
+
 echo "This will:"
+(( unit_on )) && echo "  - stop and disable the dispatcher service (systemctl --user disable --now suit-dispatch)"
 echo "  - remove suit's symlinks from $HOME (stow -D)"
 (( purge_data ))   && echo "  - DELETE $SUIT_DATA ($(du -sh "$SUIT_DATA" 2>/dev/null | cut -f1)): all plans, approvals, agent logins and images"
 (( purge_config )) && echo "  - DELETE $SUIT_CONFIG: suit.env and your own capabilities"
@@ -49,7 +56,11 @@ if (( ! yes )); then
   [[ "$reply" == yes ]] || { echo "Cancelled."; exit 1; }
 fi
 
+if (( unit_on )); then
+  systemctl --user disable --now suit-dispatch || true
+fi
 stow -d "$repo" -t "$HOME" -D home
+command -v systemctl >/dev/null 2>&1 && { systemctl --user daemon-reload 2>/dev/null || true; }
 echo "links removed."
 
 if (( purge_data )); then

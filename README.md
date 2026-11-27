@@ -31,3 +31,8 @@ Agents that write plans are told which models they may pick from each agent's `m
 Write your own in `~/.config/suit/runners/<agent>/models.md` (it replaces the shipped one), e.g.
 
     - local/qwen3.8: default for most tasks. Variants: high (slow, careful).
+
+## Dispatcher
+`suit dispatch` runs queued and approved plans by itself. Run it in a terminal, or as a user
+service: `systemctl --user enable --now suit-dispatch` (output: `journalctl --user -u suit-dispatch`).
+Stopping it lets running plans finish first.

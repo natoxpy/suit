@@ -1,0 +1,22 @@
+# suit's plan dispatcher as a systemd user service. Linked by ./install.sh, never enabled for you.
+#   start at login:  systemctl --user enable --now suit-dispatch   (or just: suit dispatch start)
+#   output:          journalctl --user -u suit-dispatch -f
+#   stop for good:   systemctl --user disable --now suit-dispatch
+[Unit]
+Description=suit plan dispatcher (runs queued and approved plans)
+
+[Service]
+Type=simple
+ExecStart=%h/.local/bin/suit dispatch
+Restart=on-failure
+RestartSec=30
+# 75 = another dispatcher already runs (e.g. in a terminal): do not keep retrying.
+RestartPreventExitStatus=75
+
+# Stopping drains: SIGTERM goes to the dispatcher only (mixed), which starts nothing new and
+# waits for the running plans. Whatever is still running after the timeout is killed.
+KillMode=mixed
+TimeoutStopSec=2h
+
+[Install]
+WantedBy=default.target

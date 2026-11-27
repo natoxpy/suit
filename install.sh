@@ -1,5 +1,6 @@
 #!/usr/bin/env bash
-# install.sh: link suit into your home with GNU Stow. Touches nothing else.
+# install.sh: link suit into your home with GNU Stow (and tell systemd about the dispatcher
+# unit, which stays disabled). Touches nothing else.
 #   ./install.sh              install
 #   ./install.sh --uninstall  remove the links
 set -euo pipefail
@@ -16,4 +17,7 @@ case ":$PATH:" in
   *":$HOME/.local/bin:"*) ;;
   *) echo "note: ~/.local/bin is not on your PATH. Add it to your shell config yourself." ;;
 esac
+if command -v systemctl >/dev/null 2>&1; then
+  systemctl --user daemon-reload 2>/dev/null || true   # so systemd sees the dispatcher unit
+fi
 echo "installed. Try: suit doctor"

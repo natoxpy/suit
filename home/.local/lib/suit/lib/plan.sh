@@ -301,14 +301,17 @@ suit_plan_alive() {
   engine container exists "$(suit_plan_container "$1")" 2>/dev/null
 }
 
-# suit_plan_reconcile PLANS   marks failed the in-progress plans whose run has died (a reboot,
-# a crash): no container is left, so nothing will ever finish them.
+# suit_plan_reconcile PLANS [MIN_AGE]   marks failed the in-progress plans whose run has died
+# (a reboot, a crash): no container is left, so nothing will ever finish them. MIN_AGE (seconds,
+# default 0) skips plans changed more recently: a run that just started has no container yet.
 suit_plan_reconcile() {
-  local plans="$1" f id log
+  local plans="$1" min_age="${2:-0}" f id log now
+  now="$(date +%s)"
   for f in "$plans"/*.md; do
     suit_plan_file_ok "$f" || continue
     suit_plan_read "$f"
     [[ $PLAN_status == in-progress ]] || continue
+    (( now - $(stat -c %Y -- "$f") >= min_age )) || continue
     id="${f##*/}"; id="${id%.md}"
     suit_plan_alive "$id" && continue
     log="$(dirname "$plans")/logs/$id.log"
