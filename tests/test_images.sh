@@ -159,3 +159,33 @@ test_run_notes_a_stale_image() {
   run env SUIT_NET=open "$SUIT" "$p"
   assert_contains "$OUT" "note: image localhost/suit-opencode is stale (base changed)"
 }
+
+# ---------------------------------------------------------------- shipped capabilities
+
+test_every_shipped_capability_is_well_formed() {
+  local d name
+  for d in "$SUIT_LIB"/capabilities/*/; do
+    name="$(basename "$d")"
+    [[ $name =~ ^[a-z0-9_]+$ ]] || fail "$name: names use a-z, 0-9 and _ only"
+    [[ -s $d/capability.md ]] || fail "$name: no capability.md"
+    [[ -s $d/Dockerfile ]] || fail "$name: no Dockerfile"
+    ! grep -q '^FROM' "$d/Dockerfile" || fail "$name: a fragment has no FROM line"
+    [[ "$(grep -v '^[[:space:]]*$' "$d/Dockerfile" | tail -n 1)" == "USER 1000:1000" ]] ||
+      fail "$name: the fragment must end as the normal user (USER 1000:1000)"
+  done
+}
+
+test_java17_and_libre_are_listed_and_mix() {
+  build_images
+  run suit list
+  assert_contains "$OUT" "java17"
+  assert_contains "$OUT" "Java 17 (OpenJDK)"
+  assert_contains "$OUT" "LibreOffice (headless)"
+  suit mix java17 libre >/dev/null 2>&1
+  assert_contains "$(builds)" "localhost/suit-opencode-java17-libre"
+  local p
+  p="$(project p)"
+  SUIT_NET=open suit java17 libre "$p" >/dev/null
+  assert_file_has "$FAKE_DIR/instructions" "## java17"
+  assert_file_has "$FAKE_DIR/instructions" "soffice --headless --convert-to pdf"
+}
