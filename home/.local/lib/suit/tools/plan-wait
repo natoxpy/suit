@@ -1,0 +1,76 @@
+#!/usr/bin/env bash
+# plan-wait <id>... [--timeout SECONDS]   (runs inside a suit container)
+# Waits until every plan is done, failed or blocked, or until the timeout (default 90 s, short
+# enough for an agent's command time limit). Exit 0: all finished. Exit 2: run it again.
+set -euo pipefail
+plans="${PLAN_WAIT_DIR:-/plans}"
+timeout=90
+ids=()
+
+while (( $# )); do
+  case "$1" in
+    --timeout)
+      [[ ${2:-} =~ ^[0-9]+$ ]] || { echo "plan-wait: --timeout needs a number of seconds" >&2; exit 1; }
+      timeout="$2"; shift ;;
+    -h|--help) sed -n '2,4p' "$0"; exit 0 ;;
+    *) ids+=("${1%.md}") ;;
+  esac
+  shift
+done
+(( ${#ids[@]} )) || { echo "usage: plan-wait <id>... [--timeout SECONDS]" >&2; exit 1; }
+
+for id in "${ids[@]}"; do
+  [[ -f $plans/$id.md ]] || { echo "plan-wait: no such plan: $plans/$id.md" >&2; exit 1; }
+done
+
+# field FILE KEY   prints a value from the header only (between the first two --- lines),
+# without its trailing comment, so a "status:" line in the plan's text is never read.
+field() {
+  awk -v k="$2" '
+    /^---$/ { if (++h == 2) exit; next }
+    h == 1 && index($0, k ":") == 1 {
+      v = substr($0, length(k) + 2)
+      sub(/[[:space:]]+#.*/, "", v)
+      gsub(/^[[:space:]]+|[[:space:]]+$/, "", v)
+      print v
+      exit
+    }' "$1"
+}
+
+# describe ID   one line about where a plan stands
+describe() {
+  local f="$plans/$1.md" st mode net
+  st="$(field "$f" status)"; mode="$(field "$f" mode)"; net="$(field "$f" network)"
+  case "$st" in
+    queued)
+      if [[ ${mode:-ro} == rw || ${net:-model} == open ]]; then
+        echo "queued, waiting for the user's approval (suit plan review $1)"
+      else
+        echo "queued"
+      fi ;;
+    draft) echo "draft: not queued, so it will not run" ;;
+    *)     echo "${st:-no status}" ;;
+  esac
+}
+
+end=$(( SECONDS + timeout ))
+while :; do
+  pending=()
+  for id in "${ids[@]}"; do
+    case "$(field "$plans/$id.md" status)" in
+      done|failed|blocked) ;;
+      *) pending+=("$id") ;;
+    esac
+  done
+  (( ${#pending[@]} )) || break
+  if (( SECONDS >= end )); then
+    echo "STILL WAITING after ${timeout}s:"
+    for id in "${pending[@]}"; do echo "  $id: $(describe "$id")"; done
+    echo "Run plan-wait again with the same ids to keep waiting."
+    exit 2
+  fi
+  sleep 5
+done
+
+for id in "${ids[@]}"; do echo "$id: $(describe "$id")"; done
+echo "All finished. Read each plan's Results."
