@@ -20,7 +20,17 @@ RUNNER_CREDENTIALS=(config/.credentials.json)
 # HEADLESS is "headless" or empty. Claude takes both flags in both forms.
 runner_model_args() {
   [[ -n $2 ]] && RUNNER_MODEL_ARGS+=(--model "$2")
-  [[ -n $3 ]] && RUNNER_MODEL_ARGS+=(--effort "$3") # low, medium, high, xhigh, max
+  if [[ -n $3 ]]; then
+    # Claude would only warn about an unknown level and quietly use its default.
+    case "$3" in
+      low | medium | high | xhigh | max) ;;
+      *)
+        echo "suit run: claude's effort is low, medium, high, xhigh or max, not '$3'" >&2
+        return 1
+        ;;
+    esac
+    RUNNER_MODEL_ARGS+=(--effort "$3")
+  fi
   return 0
 }
 

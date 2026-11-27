@@ -263,3 +263,13 @@ test_temp_folders_are_removed_after_a_failure_too() {
   assert_rc 1
   assert_eq "" "$(ls -A "$XDG_DATA_HOME/suit/tmp")" "left in suit's tmp"
 }
+
+test_claude_rejects_an_unknown_effort() {
+  local p
+  p="$(project p)"
+  build_images
+  run env SUIT_NET=open "$SUIT" -a claude -e none "$p"
+  assert_rc 1
+  assert_contains "$OUT" "claude's effort is low, medium, high, xhigh or max, not 'none'"
+  assert_not_contains "$(calls)" "claude --effort" "a container started anyway"
+}

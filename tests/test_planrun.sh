@@ -225,3 +225,29 @@ test_reconcile_fails_dead_runs_only() {
   assert_eq in-progress "$(status_of "$PL/fresh.md")" "fresh (younger than a minute)"
   assert_eq in-progress "$(status_of "$PL/alive.md")" "alive (container exists)"
 }
+
+test_bad_effort_unknown_agent_and_missing_model_are_blocked_before_starting() {
+  setup_project
+  mkplan "$PL" eff agent=claude effort=none
+  mkplan "$PL" who agent=nosuch
+  mkplan "$PL" var effort=high # opencode needs model: for an effort
+  run suit plan -C "$P" run eff
+  assert_rc 1
+  assert_contains "$OUT" "blocked: claude's effort is low, medium, high, xhigh or max, not 'none'"
+  run suit plan -C "$P" run who
+  assert_contains "$OUT" "blocked: unknown agent 'nosuch'"
+  run suit plan -C "$P" run var
+  assert_contains "$OUT" "blocked: opencode needs -m provider/model"
+  assert_eq blocked "$(status_of "$PL/eff.md")" "eff"
+  assert_eq blocked "$(status_of "$PL/who.md")" "who"
+  assert_eq blocked "$(status_of "$PL/var.md")" "var"
+  assert_not_contains "$(calls)" "Execute the plan" "an agent was started"
+}
+
+test_good_model_and_effort_still_run() {
+  setup_project
+  mkplan "$PL" ok agent=claude model=sonnet effort=high
+  run suit plan -C "$P" run ok
+  assert_rc 0
+  assert_eq done "$(status_of "$PL/ok.md")" "status"
+}

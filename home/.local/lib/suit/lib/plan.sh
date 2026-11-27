@@ -436,6 +436,20 @@ suit_plan_run() {
     suit_plan_block "$f" "$log" "model '$PLAN_model' is not in SUIT_MODELS_$agent"
     return 1
   fi
+  # Ask the agent's runner now whether it takes this agent/model/effort (the same check suit run
+  # does later), so a bad plan is blocked before it starts instead of failing halfway. In a
+  # subshell ( ... ): loading the runner here must not change anything for the real run.
+  if ! why="$(
+    suit_load_runner "$agent" 2>&1 || exit 1
+    if [[ -n $PLAN_model || -n $PLAN_effort ]]; then
+      declare -F runner_model_args >/dev/null || { echo "agent '$agent' takes no model: or effort:"; exit 1; }
+      RUNNER_MODEL_ARGS=()
+      runner_model_args headless "$PLAN_model" "$PLAN_effort" 2>&1 >/dev/null || exit 1
+    fi
+  )"; then
+    suit_plan_block "$f" "$log" "${why#suit*: }"
+    return 1
+  fi
   read -r -a caps <<<"$PLAN_capabilities"
   for cap in "${caps[@]}"; do
     if [[ ! $cap =~ ^[a-z0-9_]+$ ]] || ! suit_cap_dir "$cap" >/dev/null; then
