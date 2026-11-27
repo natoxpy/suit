@@ -4,6 +4,7 @@
 #   suit plan [-C dir] review <id>
 #   suit plan [-C dir] run <id>        run one plan now, headless (the dispatcher will call this)
 #   suit plan [-C dir] archive [days]  move done plans older than that into plans/archive/
+#   suit plan [-C dir] stop <id>       stop a running plan (it becomes failed: stopped by user)
 # A plan lives in $SUIT_PROJECTS/<project key>/plans/<id>.md. Files starting with _ are ignored.
 # The format is in plans-template/_template.md.
 
@@ -322,6 +323,29 @@ suit_plan_reconcile() {
   return 0
 }
 
+# suit_plan_stop_id PLANS ID   stops the container of a running plan. A marker file next to its
+# log tells the run why it ended, so the plan becomes "failed (stopped by user)".
+suit_plan_stop_id() {
+  local plans="$1" id="$2" logs
+  logs="$(dirname "$plans")/logs"
+  mkdir -p "$logs"
+  : > "$logs/$id.stop"
+  suit_engine_env
+  engine stop -t 10 "$(suit_plan_container "$id")" >/dev/null
+}
+
+# suit_plan_stop PLANS <id>   stops one running plan
+suit_plan_stop() {
+  local plans="$1" f id
+  f="$(suit_plan_resolve "$plans" "${2:-}")" || return 1
+  id="${f##*/}"; id="${id%.md}"
+  suit_plan_read "$f"
+  [[ $PLAN_status == in-progress ]] || { echo "suit plan: $id is not running (status: $PLAN_status)" >&2; return 1; }
+  suit_plan_alive "$id" || { echo "suit plan: $id has no container; the dispatcher will mark it failed" >&2; return 1; }
+  suit_plan_stop_id "$plans" "$id"
+  echo "stopped $id (it will be marked failed: stopped by user)"
+}
+
 # suit_plan_block FILE LOG REASON   the plan cannot run as written: mark it blocked and say why.
 suit_plan_block() {
   local id="${1##*/}"
@@ -385,6 +409,7 @@ suit_plan_run() {
   runargs+=("${caps[@]}" "$real"
     "Execute the plan in /plans/$id.md. Follow the plan rules in your instructions (\"Plans\"): when you stop, fill in its Results and set its status.")
 
+  rm -f -- "$logs/$id.stop"             # a stop request left over from an earlier run
   suit_plan_set_status "$f" in-progress
   echo "$(date '+%F %T') $id: starting (${agent}${PLAN_model:+ $PLAN_model}, ${PLAN_mode:-ro}, network ${PLAN_network:-model}). Log: $log" | tee -a "$log"
 
@@ -400,7 +425,9 @@ suit_plan_run() {
   if [[ $st == in-progress ]]; then
     suit_plan_set_status "$f" failed
     st="failed (the agent did not set a status)"
+    if [[ -e $logs/$id.stop ]]; then st="failed (stopped by user)"; fi
   fi
+  rm -f -- "$logs/$id.stop"
   echo "$(date '+%F %T') $id: finished, exit $rc, status ${st:-unknown}" | tee -a "$log"
   return "$rc"
 }
@@ -416,7 +443,7 @@ suit_plan() {
   (( $# )) && shift
   case "$sub" in
     ls|list) suit_plan_ls ${dir:+"$dir"} "$@" ;;
-    approve|review|archive)
+    approve|review|archive|stop)
       plans="$(suit_plan_dir_of "$dir")" || return 1
       "suit_plan_$sub" "$plans" "$@" ;;
     run)

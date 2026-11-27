@@ -1,5 +1,8 @@
 # dispatch.sh: run queued and approved plans by themselves.
-#   suit dispatch [dir...]   watch every project suit knows, or only these
+#   suit dispatch [dir...]     watch every project suit knows, or only these (in this terminal)
+#   suit dispatch status       is it running, what is it doing, what waits for you
+#   suit dispatch stop [--now] drain and exit (--now: also stop the running plans)
+#   suit dispatch start        start the systemd user service
 # Each plan runs as its own `suit plan run`, so it gets its own cleanup and log.
 # Settings (suit.env): SUIT_DISPATCH_MAX       plans at once (default 1)
 #                      SUIT_DISPATCH_DAILY     plan starts per day (default 100)
@@ -12,11 +15,53 @@ SUIT_DISPATCH_BUSY=75   # exit code when another dispatcher holds the lock (the 
 
 suit_dispatch_log() { echo "$(date '+%F %T') $*"; }
 
+# suit_dispatch_info STATE   writes guard/dispatch/pid: who runs and in what state (running,
+# draining), for `suit dispatch status` and `stop`. Called by the dispatcher itself.
+suit_dispatch_info() {
+  printf 'pid=%s\nstarted=%s\nmode=%s\nstate=%s\n' "$$" "$SUIT_DISPATCH_STARTED" \
+    "$([[ -n ${INVOCATION_ID:-} ]] && echo systemd || echo terminal)" "$1" > "$SUIT_GUARD/dispatch/pid"
+}
+
+# suit_dispatch_running   succeeds if a dispatcher holds the lock. flock -n FILE true takes the
+# lock for a moment and succeeds if it was free, so its failure means one is running.
+suit_dispatch_running() {
+  [[ -f $SUIT_GUARD/dispatch/lock ]] && ! flock -n "$SUIT_GUARD/dispatch/lock" true
+}
+
+# suit_dispatch_read_info   reads guard/dispatch/pid into the associative array 'info' of the caller
+suit_dispatch_read_info() {
+  local k v
+  info=()
+  [[ -f $SUIT_GUARD/dispatch/pid ]] || return 0
+  while IFS='=' read -r k v; do info[$k]="$v"; done < "$SUIT_GUARD/dispatch/pid"
+}
+
+# suit_dispatch_ago SECONDS   prints a duration the short way: 45s, 12m, 2h 13m, 3d 4h
+suit_dispatch_ago() {
+  local s="$1"
+  if (( s < 60 )); then echo "${s}s"
+  elif (( s < 3600 )); then echo "$(( s / 60 ))m"
+  elif (( s < 86400 )); then echo "$(( s / 3600 ))h $(( s % 3600 / 60 ))m"
+  else echo "$(( s / 86400 ))d $(( s % 86400 / 3600 ))h"
+  fi
+}
+
+# suit dispatch ...
+suit_dispatch() {
+  case "${1:-}" in
+    status) shift; suit_dispatch_status "$@" ;;
+    stop)   shift; suit_dispatch_stop "$@" ;;
+    start)  shift; suit_dispatch_start "$@" ;;
+    *)      suit_dispatch_loop "$@" ;;      # a folder named like a command: give it as ./status
+  esac
+}
+
 # suit_dispatch_signal   the trap for TERM and INT. Runs inside suit_dispatch, so it can change
 # its local 'draining' (bash lets a trap see the locals of the function it interrupted).
 suit_dispatch_signal() {
   draining=$(( draining + 1 ))
   if (( draining == 1 )); then
+    suit_dispatch_info draining
     suit_dispatch_log "stopping: no new plans start; waiting for ${#pid_of[@]} running (Ctrl-C again: exit now and leave them running)"
   else
     suit_dispatch_log "exiting now; running plans finish on their own"
@@ -44,7 +89,8 @@ suit_dispatch_roots() {
   return 0
 }
 
-suit_dispatch() {
+# suit_dispatch_loop [dir...]   the dispatcher itself
+suit_dispatch_loop() {
   local max="${SUIT_DISPATCH_MAX:-1}" daily="${SUIT_DISPATCH_DAILY:-100}" every="${SUIT_DISPATCH_INTERVAL:-10}"
   local root key plans f id job why started lockfd sleeper capped=0 draining=0
   local -a roots=()
@@ -63,8 +109,8 @@ suit_dispatch() {
   flock -n "$lockfd" || { echo "suit dispatch: a dispatcher is already running" >&2; return "$SUIT_DISPATCH_BUSY"; }
 
   # Who is running, for `suit dispatch status`. systemd sets INVOCATION_ID for its services.
-  printf 'pid=%s\nstarted=%s\nmode=%s\n' "$$" "$(date +%s)" "$([[ -n ${INVOCATION_ID:-} ]] && echo systemd || echo terminal)" \
-    > "$SUIT_GUARD/dispatch/pid"
+  SUIT_DISPATCH_STARTED="$(date +%s)"
+  suit_dispatch_info running
   SUIT_CLEANUP+=("$SUIT_GUARD/dispatch/pid")
   trap suit_dispatch_signal TERM INT
 
@@ -142,4 +188,138 @@ suit_dispatch() {
     wait "$sleeper" || true
     kill "$sleeper" 2>/dev/null || true
   done
+}
+
+# suit_dispatch_status   one screen: the dispatcher, its limits, and every project's plans
+# that are running or waiting. Changes nothing (unlike a dispatcher pass, it resets no plan).
+suit_dispatch_status() {
+  local root key plans f id name st line t now used=0 queued=0 failed=0 blocked=0
+  local max="${SUIT_DISPATCH_MAX:-1}" daily="${SUIT_DISPATCH_DAILY:-100}" every="${SUIT_DISPATCH_INTERVAL:-10}"
+  local -A info=()
+  local -a running=() approval=()
+  (( $# == 0 )) || { echo "usage: suit dispatch status" >&2; return 2; }
+  now="$(date +%s)"
+
+  if suit_dispatch_running; then
+    suit_dispatch_read_info
+    echo "dispatcher: ${info[state]:-running} (pid ${info[pid]:-?}, ${info[mode]:-?}, up $(suit_dispatch_ago $(( now - ${info[started]:-$now} ))))"
+  else
+    echo "dispatcher: not running (start it: suit dispatch start, or suit dispatch in a terminal)"
+  fi
+  if command -v systemctl >/dev/null 2>&1 && systemctl --user cat suit-dispatch >/dev/null 2>&1; then
+    echo "service:    $(systemctl --user is-enabled suit-dispatch 2>/dev/null || true), $(systemctl --user is-active suit-dispatch 2>/dev/null || true)"
+  fi
+  if [[ -f $SUIT_GUARD/dispatch/starts-$(date +%F) ]]; then
+    used="$(wc -l < "$SUIT_GUARD/dispatch/starts-$(date +%F)")"
+  fi
+  echo "limits:     $max at a time, $daily starts per day ($used used today), a look every ${every}s"
+
+  while read -r root; do
+    [[ -d $root ]] || continue
+    key="$(suit_project_key "$root")"
+    plans="$SUIT_PROJECTS/$key/plans"
+    name="${root##*/}"
+    for f in "$plans"/*.md; do
+      suit_plan_file_ok "$f" || continue
+      suit_plan_read "$f"
+      id="${f##*/}"; id="${id%.md}"
+      case "$PLAN_status" in
+        in-progress)
+          # Started when its log last said "starting"; the plan file changes while it runs.
+          line="$(grep ': starting' "$SUIT_PROJECTS/$key/logs/$id.log" 2>/dev/null | tail -n 1 || true)"
+          t="$(date -d "${line:0:19}" +%s 2>/dev/null || echo "$now")"
+          st="$(suit_dispatch_ago $(( now - t )))"
+          suit_plan_alive "$id" || st="$st, NO CONTAINER (will be set to failed)"
+          running+=("$(printf '%-16s %-34s %-9s %s' "$name" "$id" "${PLAN_agent:-$SUIT_RUNNER}" "$st")") ;;
+        queued)
+          if suit_plan_needs_approval; then
+            approval+=("$(printf '%-16s %-34s suit plan -C %s review %s' "$name" "$id" "$root" "$id")")
+          else
+            queued=$(( queued + 1 ))
+          fi ;;
+        approved)
+          if suit_plan_approved "$plans" "$f"; then
+            queued=$(( queued + 1 ))
+          else
+            approval+=("$(printf '%-16s %-34s changed after approval: suit plan -C %s review %s' "$name" "$id" "$root" "$id")")
+          fi ;;
+        failed)  failed=$(( failed + 1 )) ;;
+        blocked) blocked=$(( blocked + 1 )) ;;
+      esac
+    done
+  done < <(suit_dispatch_roots)
+
+  echo "running:    ${#running[@]}"
+  for line in "${running[@]}"; do echo "  $line"; done
+  echo "waiting:    $queued plan(s) queued or approved (they start when their turn and dependencies come)"
+  echo "approval:   ${#approval[@]} plan(s) need you"
+  for line in "${approval[@]}"; do echo "  $line"; done
+  if (( failed + blocked )); then
+    echo "attention:  $failed failed, $blocked blocked (see: suit plan -C <project> ls failed)"
+  fi
+  return 0
+}
+
+# suit_dispatch_stop [--now]   asks the dispatcher to drain and exit. --now also stops the
+# plans that are running (they become failed: stopped by user).
+suit_dispatch_stop() {
+  local now=0 root key plans f id n=0
+  local -A info=()
+  case "${1:-}" in
+    "") ;;
+    --now) now=1 ;;
+    *) echo "usage: suit dispatch stop [--now]" >&2; return 2 ;;
+  esac
+  if ! suit_dispatch_running; then
+    echo "the dispatcher is not running"
+    return 0
+  fi
+  suit_dispatch_read_info
+
+  # Under systemd, stop the service (so it is not restarted); otherwise signal the process.
+  # --no-block: return now instead of waiting up to the unit's stop timeout.
+  if [[ ${info[mode]:-} == systemd ]] && command -v systemctl >/dev/null 2>&1; then
+    systemctl --user stop --no-block suit-dispatch
+  else
+    kill -TERM "${info[pid]}"
+  fi
+
+  if (( now )); then
+    while read -r root; do
+      [[ -d $root ]] || continue
+      key="$(suit_project_key "$root")"
+      plans="$SUIT_PROJECTS/$key/plans"
+      for f in "$plans"/*.md; do
+        suit_plan_file_ok "$f" || continue
+        suit_plan_read "$f"
+        [[ $PLAN_status == in-progress ]] || continue
+        id="${f##*/}"; id="${id%.md}"
+        if suit_plan_alive "$id"; then
+          suit_plan_stop_id "$plans" "$id" && { echo "stopped plan $id"; n=$(( n + 1 )); }
+        fi
+      done
+    done < <(suit_dispatch_roots)
+    echo "dispatcher stopping; $n running plan(s) stopped"
+  else
+    echo "dispatcher stopping: it starts nothing new and exits when the running plans finish (see: suit dispatch status)"
+  fi
+}
+
+# suit_dispatch_start   starts the systemd user service (for a dispatcher in this terminal,
+# run plain `suit dispatch`)
+suit_dispatch_start() {
+  (( $# == 0 )) || { echo "usage: suit dispatch start" >&2; return 2; }
+  if suit_dispatch_running; then
+    echo "the dispatcher is already running (see: suit dispatch status)"
+    return 0
+  fi
+  command -v systemctl >/dev/null 2>&1 ||
+    { echo "suit dispatch: no systemd here; run 'suit dispatch' in a terminal instead" >&2; return 1; }
+  systemctl --user cat suit-dispatch >/dev/null 2>&1 ||
+    { echo "suit dispatch: the service is not installed; run ./install.sh in the suit repo" >&2; return 1; }
+  systemctl --user start suit-dispatch
+  echo "dispatcher started (output: journalctl --user -u suit-dispatch -f)"
+  if ! systemctl --user is-enabled suit-dispatch >/dev/null 2>&1; then
+    echo "to start it at every login too: systemctl --user enable suit-dispatch"
+  fi
 }
