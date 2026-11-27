@@ -1,0 +1,120 @@
+#!/usr/bin/env bash
+# A fake podman for suit's tests. It records every call in $FAKE_DIR/calls and keeps just enough
+# state in $FAKE_DIR to answer suit's questions:
+#   images/   one folder per built image: its labels (one file each), .tag, .id
+#   alive/    one file per running container (container exists / stop / rm)
+#   net/      one file per network
+# 'run' without -d plays the container. If the command is an agent told to execute a plan, it
+# acts out $FAKE_AGENT on that plan:
+#   done (default) | failed | blocked: set that status    none: leave the status alone
+#   slow:N: wait N seconds (or until stopped), then done
+set -uo pipefail
+D="${FAKE_DIR:?FAKE_DIR is not set}"
+mkdir -p "$D/images" "$D/alive" "$D/net"
+printf '%s\n' "$*" >>"$D/calls"
+
+img_dir() { printf '%s/images/%s\n' "$D" "${1//\//_}"; }
+
+case "${1:-}" in
+  info)
+    case "$*" in
+      *Rootless*) echo true ;;
+      *GraphRoot*) echo "$XDG_DATA_HOME/suit/containers/storage" ;;
+    esac ;;
+
+  build)
+    shift
+    tag="" base=""
+    declare -A labels=()
+    while (($#)); do
+      case "$1" in
+        --label) labels["${2%%=*}"]="${2#*=}"; shift ;;
+        --build-arg) [[ $2 == BASE=* ]] && base="${2#BASE=}"; shift ;;
+        -t) tag="$2"; shift ;;
+        -f) shift ;;
+      esac
+      shift
+    done
+    [[ -n ${FAKE_BUILD_FAIL:-} && $tag == *"$FAKE_BUILD_FAIL"* ]] && exit 1
+    d="$(img_dir "$tag")"
+    rm -rf "$d"; mkdir -p "$d"
+    # Labels are inherited through FROM: BASE=..., or suit-base for everything but the base.
+    if [[ -n $base ]]; then
+      cp "$(img_dir "$base")"/* "$d"/ 2>/dev/null
+    elif [[ $tag != */suit-base ]]; then
+      cp "$(img_dir localhost/suit-base)"/* "$d"/ 2>/dev/null
+    fi
+    for k in "${!labels[@]}"; do printf '%s' "${labels[$k]}" >"$d/$k"; done
+    printf '%s\n' "$tag" >"$d/.tag"
+    printf 'sha256:%s\n' "$RANDOM$RANDOM" >"$d/.id" ;;
+
+  image)
+    case "$2" in
+      exists) [[ -d "$(img_dir "$3")" ]] ;;
+      inspect)
+        fmt="$4" d="$(img_dir "$5")"
+        [[ -d $d ]] || exit 1
+        if [[ $fmt == '{{.Id}}' ]]; then cat "$d/.id"; exit 0; fi
+        out="$fmt" # replace each {{index .Labels "k"}} with that label's value
+        while [[ $out =~ \{\{index\ \.Labels\ \"([^\"]+)\"\}\} ]]; do
+          v="$(cat "$d/${BASH_REMATCH[1]}" 2>/dev/null)"
+          out="${out/"${BASH_REMATCH[0]}"/$v}"
+        done
+        echo "$out" ;;
+      prune | rm) ;;
+    esac ;;
+
+  rmi) rm -rf "$(img_dir "$2")" ;;
+
+  images)
+    for d in "$D"/images/*/; do
+      [[ -f $d/.tag ]] || continue
+      if [[ $* == *Size* ]]; then echo "$(cat "$d/.tag") 1GB"; else cat "$d/.tag"; fi
+    done ;;
+
+  network)
+    case "$2" in
+      exists) [[ -e $D/net/$3 ]] ;;
+      create) touch "$D/net/${*: -1}" ;;
+    esac ;;
+
+  container) [[ $2 == exists && -e $D/alive/$3 ]] ;;
+  stop) rm -f "$D/alive/${*: -1}" ;;
+  rm) for n in "$@"; do rm -f "$D/alive/$n"; done ;;
+  inspect) echo 10.89.0.5 ;; # the proxy's address on the internal network
+
+  run)
+    name=""
+    args=("$@")
+    for ((i = 0; i < ${#args[@]}; i++)); do
+      [[ ${args[i]} == --name ]] && name="${args[i + 1]}"
+    done
+    if [[ " $* " == *" -d "* ]]; then # a helper in the background (the proxy)
+      [[ -n $name ]] && touch "$D/alive/$name"
+      exit 0
+    fi
+    [[ -n $name ]] && touch "$D/alive/$name"
+    # An agent told to execute a plan: find the plans folder and the plan.
+    plans="" id=""
+    for ((i = 0; i < ${#args[@]}; i++)); do
+      [[ ${args[i]} == -v && ${args[i + 1]} == *:/plans ]] && plans="${args[i + 1]%:/plans}"
+    done
+    [[ $* =~ plan\ in\ /plans/([^ ]+)\.md ]] && id="${BASH_REMATCH[1]}"
+    rc=0
+    if [[ -n $plans && -n $id ]]; then
+      act="${FAKE_AGENT:-done}"
+      if [[ $act == slow:* ]]; then
+        for ((s = 0; s < ${act#slow:} * 10; s++)); do
+          [[ -n $name && ! -e $D/alive/$name ]] && { rc=137; break; } # stopped
+          sleep 0.1
+        done
+        act=done
+      fi
+      if ((rc == 0)) && [[ $act != none ]]; then
+        sed -i "0,/^status:.*/s//status: $act/" "$plans/$id.md"
+      fi
+    fi
+    [[ -n $name ]] && rm -f "$D/alive/$name"
+    exit "$rc" ;;
+esac
+exit $?

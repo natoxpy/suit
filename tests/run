@@ -1,0 +1,38 @@
+#!/usr/bin/env bash
+# tests/run [area...]   runs tests/test_*.sh (or only tests/test_<area>.sh) and prints one line
+# per test. Each test runs as its own process with a throwaway home (see lib.sh), so your real
+# suit data and settings are never touched. Exit 1 if any test failed.
+set -euo pipefail
+here="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd -P)"
+
+files=()
+if (($#)); then
+  for a in "$@"; do files+=("$here/test_$a.sh"); done
+else
+  files=("$here"/test_*.sh)
+fi
+
+pass=0
+fail=0
+out="$(mktemp)"
+trap 'rm -f "$out"' EXIT
+
+for f in "${files[@]}"; do
+  [[ -f $f ]] || { echo "no such test file: $f" >&2; exit 2; }
+  echo "${f##*/}"
+  # The tests are the functions named test_... in that file, in the order they appear.
+  while read -r t; do
+    if bash "$here/lib.sh" "$f" "$t" >|"$out" 2>&1; then
+      echo "  ok   $t"
+      pass=$((pass + 1))
+    else
+      echo "  FAIL $t"
+      sed 's/^/       /' "$out"
+      fail=$((fail + 1))
+    fi
+  done < <(grep -oE '^test_[a-z0-9_]+' "$f")
+done
+
+echo
+echo "$pass passed, $fail failed"
+((fail == 0))

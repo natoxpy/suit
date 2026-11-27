@@ -1,0 +1,7 @@
+#!/usr/bin/env bash
+# A fake bat for suit's tests: `suit plan review` shows plans with bat, and a real one could
+# open a pager and wait. This prints the file instead. With FAKE_PAGER_EDIT set, it also changes
+# the plan while "you read it", to test that review then refuses to approve.
+f="${*: -1}"
+cat -- "$f"
+if [[ -n ${FAKE_PAGER_EDIT:-} ]]; then echo "edited while reading" >>"$f"; fi
