@@ -180,6 +180,23 @@ test_instructions_list_capabilities() {
   assert_file_has "$FAKE_DIR/instructions" "## pdf"
 }
 
+test_instructions_list_every_capability_for_plans() {
+  local p
+  p="$(project p)"
+  build_images
+  mkdir -p "$XDG_CONFIG_HOME/suit/capabilities/mytool"
+  echo "USER 1000:1000" >"$XDG_CONFIG_HOME/suit/capabilities/mytool/Dockerfile"
+  printf 'My own tool for tests\nMore text that is not listed.\n' >"$XDG_CONFIG_HOME/suit/capabilities/mytool/capability.md"
+  SUIT_NET=open suit "$p" >/dev/null # a session without capabilities still learns them all
+  assert_file_has "$FAKE_DIR/instructions" "# Capabilities for plans"
+  assert_file_has "$FAKE_DIR/instructions" "- pdf: $(head -n 1 "$SUIT_LIB/capabilities/pdf/capability.md")"
+  assert_file_has "$FAKE_DIR/instructions" "- mytool: My own tool for tests"
+  assert_file_has "$FAKE_DIR/instructions" 'Pick capabilities: from "Capabilities for plans"'
+  local n
+  n="$(grep -c '^- ' <(sed -n '/^# Capabilities for plans/,/^#/p' "$FAKE_DIR/instructions"))"
+  assert_eq "$(($(ls -d "$SUIT_LIB"/capabilities/*/ | wc -l) + 1))" "$n" "one line per capability, shipped and yours"
+}
+
 test_your_notes_replace_the_shipped_ones() {
   local p
   p="$(project p)"

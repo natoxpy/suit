@@ -61,11 +61,27 @@ suit_instructions() {
     cat "$base"
   fi
   suit_models_notes
+  suit_caps_notes
 
   if [[ -f "$RUNNER_DIR/notes.md" ]]; then
     printf '\n'
     cat "$RUNNER_DIR/notes.md"
   fi
+}
+
+# suit_caps_notes   prints every capability a plan may ask for, one line each (the first line
+# of its capability.md), whether or not this session has it. Yours are included.
+suit_caps_notes() {
+  local n
+  local -a names=()
+  mapfile -t names < <(suit_cap_names)
+  ((${#names[@]})) || return 0
+  printf '\n# Capabilities for plans\n'
+  printf 'A plan may set capabilities: (space-separated names from this list). The agent that runs it gets exactly those tools, whether or not this session has them. Ask only for what the task needs: each one makes the container bigger, and a new combination is built before the plan starts (minutes).\n'
+  for n in "${names[@]}"; do
+    printf -- '- %s: %s\n' "$n" "$(suit_cap_desc "$n")"
+  done
+  return 0
 }
 
 # suit_models_notes   prints, for every agent, which models and efforts plans may ask for.

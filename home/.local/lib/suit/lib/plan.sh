@@ -409,6 +409,76 @@ suit_plan_stop() {
   echo "stopped $id (it will be marked failed: stopped by user)"
 }
 
+# suit_plan_image AGENT [CAP...]   prints the image a plan runs in: <prefix>-<agent>, or
+# <prefix>-<agent>-<caps> (the same name suit run picks)
+suit_plan_image() {
+  local agent="$1"
+  shift
+  if (($#)); then
+    printf '%s-%s-%s\n' "$SUIT_IMAGE_PREFIX" "$agent" "$(suit_mix_key "$@")"
+  else
+    printf '%s-%s\n' "$SUIT_IMAGE_PREFIX" "$agent"
+  fi
+}
+
+# suit_plan_image_problem AGENT [CAP...]   prints why the plan's image is not there and what to
+# run (nothing if it is there), or "build:IMAGE" when suit should build it (a mix, with
+# SUIT_PLAN_BUILD=1). The base and agent images are never built unattended: suit rebuild is yours.
+suit_plan_image_problem() {
+  local agent="$1" img
+  shift
+  suit_engine_env
+  img="$(suit_plan_image "$agent" "$@")"
+  engine image exists "$img" 2>/dev/null && return 0
+  if (($# == 0)); then
+    echo "agent image $img not built: run suit rebuild $agent"
+  elif ! engine image exists "$SUIT_IMAGE_PREFIX-base" 2>/dev/null; then
+    echo "base image not built: run suit rebuild base"
+  elif [[ $SUIT_PLAN_BUILD == 1 ]]; then
+    echo "build:$img"
+  else
+    echo "needs image $img: run suit mix -a $agent $*"
+  fi
+}
+
+# suit_plan_build LOGS ID LOG IMAGE AGENT CAP...   builds a plan's missing mix image, the way
+# suit mix does. The output goes to LOGS/ID.build.log (not the plan's log: hundreds of lines).
+# A lock per image: a second plan wanting the same one waits, then finds it built.
+# LOGS/ID.building names the image while it builds (suit dispatch status shows it).
+suit_plan_build() {
+  local logs="$1" id="$2" log="$3" img="$4" agent="$5" lockfd rc=0
+  shift 5
+  mkdir -p "$SUIT_GUARD/locks"
+  exec {lockfd}>"$SUIT_GUARD/locks/build-${img##*/}.lock"
+  flock "$lockfd"
+  if engine image exists "$img" 2>/dev/null; then # another plan built it while we waited
+    exec {lockfd}>&-
+    return 0
+  fi
+  printf '%s\n' "$img" >"$logs/$id.building"
+  SUIT_CLEANUP+=("$logs/$id.building")
+  echo "$(date '+%F %T') $id: building image $img (first plan with these capabilities; this can take minutes). Output: $logs/$id.build.log" | tee -a "$log"
+  suit_mix -a "$agent" "$@" >"$logs/$id.build.log" 2>&1 || rc=$?
+  rm -f -- "$logs/$id.building"
+  exec {lockfd}>&- # let go of the lock: the plan does not need it while it runs
+  if ((rc == 0)); then
+    echo "$(date '+%F %T') $id: built $img" | tee -a "$log"
+  fi
+  return "$rc"
+}
+
+# suit_plan_building LOGS ID   prints the image a plan is building now (nothing if none). The
+# marker file alone could be left by a killed run; the build lock says it is really going on.
+suit_plan_building() {
+  local img
+  img="$(cat "$1/$2.building" 2>/dev/null)" || return 0
+  [[ -n $img ]] || return 0
+  if ! flock -n "$SUIT_GUARD/locks/build-${img##*/}.lock" true 2>/dev/null; then
+    printf '%s\n' "$img"
+  fi
+  return 0
+}
+
 # suit_plan_block FILE LOG REASON   the plan cannot run as written: mark it blocked and say why.
 suit_plan_block() {
   local id="${1##*/}"
@@ -495,6 +565,26 @@ suit_plan_run() {
       suit_plan_block "$f" "$log" "project '$proj' is outside $root"
       return 1
     }
+
+  # The image it runs in. A missing one is not the agent's fault, so it never counts as a
+  # failure: blocked, or (a new capability combination, SUIT_PLAN_BUILD=1) built right now.
+  why="$(suit_plan_image_problem "$agent" "${caps[@]}")"
+  if [[ $why == build:* ]]; then
+    if ! suit_plan_build "$logs" "$id" "$log" "${why#build:}" "$agent" "${caps[@]}"; then
+      suit_plan_block "$f" "$log" "building its image failed (see $logs/$id.build.log)"
+      return 1
+    fi
+    # The build took a while: the plan may have changed, or been started by hand meanwhile.
+    why="$(suit_plan_wait_reason "$plans" "$f")"
+    [[ -z $why ]] || {
+      echo "suit plan: $id $why" >&2
+      return 1
+    }
+    suit_plan_read "$f"
+  elif [[ -n $why ]]; then
+    suit_plan_block "$f" "$log" "$why"
+    return 1
+  fi
 
   # One writable plan per project at a time. flock holds the lock until this process ends.
   if [[ ${PLAN_mode:-ro} == rw ]]; then
@@ -824,7 +914,7 @@ suit_plan_archive_dir() {
 suit_plan_archive() {
   local logs
   logs="$(dirname "$1")/logs"
-  local plans="$1" days="${2:-${SUIT_PLAN_ARCHIVE_DAYS:-14}}" arch ad f id cutoff moved=0
+  local plans="$1" days="${2:-${SUIT_PLAN_ARCHIVE_DAYS:-14}}" arch ad f g id cutoff moved=0
   [[ $days =~ ^[0-9]+$ ]] || {
     echo "usage: suit plan archive [days]" >&2
     return 2
@@ -845,10 +935,11 @@ suit_plan_archive() {
     fi
     mv -- "$f" "$arch/$id.md"
     rm -f -- "$ad/$id"
-    if [[ -f $logs/$id.log ]]; then # its log goes along
+    for g in "$logs/$id.log" "$logs/$id.build.log"; do # its logs go along
+      [[ -f $g ]] || continue
       mkdir -p "$logs/archive"
-      mv -- "$logs/$id.log" "$logs/archive/$id.log"
-    fi
+      mv -- "$g" "$logs/archive/${g##*/}"
+    done
     echo "archived $id"
     moved=$((moved + 1))
   done

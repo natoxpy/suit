@@ -369,6 +369,7 @@ suit_doctor_plans() {
     seen[$a]=1
     suit_warn "suit.env: ${a#suit: }"
   done < <(suit_runners)
+  case "$SUIT_PLAN_BUILD" in 0 | 1) ;; *) suit_warn "suit.env: SUIT_PLAN_BUILD must be 0 or 1, not '$SUIT_PLAN_BUILD' (anything but 1 blocks)" ;; esac
   while read -r t; do # daily budgets are dollars
     [[ ${!t} =~ ^[0-9]+(\.[0-9]+)?$ ]] || suit_warn "suit.env: $t must be dollars like 2.00, not '${!t}' (ignored)"
   done < <(compgen -v SUIT_DAILY_BUDGET_ || true)

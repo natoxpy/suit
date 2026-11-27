@@ -163,6 +163,12 @@ writable plan runs per project at a time.
 `suit dispatch status` lists holds, the plans they failed, each agent's usage windows as of its
 last plan, and today's spending; a plan run by hand while its agent is held waits too.
 
+Agents are told every capability (not only the ones their session has), so a plan can ask for
+the tools its agent needs in `capabilities:`. If that combination was never mixed for the
+plan's agent, `suit plan run` builds it first (`SUIT_PLAN_BUILD=1`, the default; output in
+`logs/<id>.build.log`) or, with `SUIT_PLAN_BUILD=0`, blocks the plan with the `suit mix` to run.
+A missing base or agent image blocks the plan (`suit rebuild`).
+
 A plan can cap its own cost with `budget: 0.50` in its header (claude only: `--max-budget-usd`;
 blocked for opencode, which has no such flag). A plan stopped by it becomes failed.
 

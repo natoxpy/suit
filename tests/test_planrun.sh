@@ -251,3 +251,94 @@ test_good_model_and_effort_still_run() {
   assert_rc 0
   assert_eq done "$(status_of "$PL/ok.md")" "status"
 }
+
+# ---------------------------------------------------------------- the plan's image
+
+test_missing_capability_image_is_built_before_the_plan_starts() {
+  setup_project
+  mkplan "$PL" a agent=claude capabilities="pdf openscad"
+  run suit plan -C "$P" run a
+  assert_rc 0
+  assert_contains "$OUT" "a: building image localhost/suit-claude-openscad-pdf (first plan with these capabilities"
+  assert_contains "$OUT" "a: built localhost/suit-claude-openscad-pdf"
+  assert_contains "$OUT" "status done"
+  assert_contains "$(agent_call)" "localhost/suit-claude-openscad-pdf"
+  [[ -f "$(dirname "$PL")/logs/a.build.log" ]] || fail "the build output should be in a.build.log"
+  [[ ! -e "$(dirname "$PL")/logs/a.building" ]] || fail "the building marker should be gone"
+  # The build came before in-progress: the order of the plan's log says so.
+  local log
+  log="$(cat "$(dirname "$PL")/logs/a.log")"
+  [[ $log == *"built localhost"*"a: starting"* ]] || fail "build before start:"$'\n'"$log"
+  # The second plan with the same capabilities finds the image.
+  mkplan "$PL" b agent=claude capabilities="openscad pdf"
+  run suit plan -C "$P" run b
+  assert_not_contains "$OUT" "building image"
+}
+
+test_failed_image_build_blocks_and_is_not_an_agent_failure() {
+  setup_project
+  echo "SUIT_FAIL_HOLD_AFTER=1" >>"$XDG_CONFIG_HOME/suit/suit.env"
+  mkplan "$PL" a capabilities=pdf
+  run env FAKE_BUILD_FAIL=suit-mix-pdf "$SUIT" plan -C "$P" run a
+  assert_rc 1
+  assert_contains "$OUT" "blocked: building its image failed (see "
+  assert_eq blocked "$(status_of "$PL/a.md")" "status"
+  [[ ! -e $XDG_DATA_HOME/suit/guard/dispatch/hold/opencode ]] || fail "a failed build must not hold the agent"
+}
+
+test_plan_build_off_blocks_with_the_mix_command() {
+  setup_project
+  echo "SUIT_PLAN_BUILD=0" >>"$XDG_CONFIG_HOME/suit/suit.env"
+  mkplan "$PL" a agent=claude capabilities=pdf
+  run suit plan -C "$P" run a
+  assert_rc 1
+  assert_contains "$OUT" "blocked: needs image localhost/suit-claude-pdf: run suit mix -a claude pdf"
+  assert_not_contains "$(calls)" "suit-mix-pdf" "the mix is not built"
+}
+
+test_missing_base_or_agent_image_blocks() {
+  P="$(project p)"
+  PL="$(plans_of "$P")"
+  mkplan "$PL" a
+  run suit plan -C "$P" run a
+  assert_contains "$OUT" "blocked: agent image localhost/suit-opencode not built: run suit rebuild opencode"
+  mkplan "$PL" b capabilities=pdf
+  run suit plan -C "$P" run b
+  assert_contains "$OUT" "blocked: base image not built: run suit rebuild base"
+}
+
+test_status_shows_a_plan_building_its_image() {
+  setup_project
+  mkplan "$PL" a capabilities=pdf
+  local logs lockfd
+  logs="$(dirname "$PL")/logs"
+  mkdir -p "$logs" "$XDG_DATA_HOME/suit/guard/locks"
+  echo "localhost/suit-opencode-pdf" >"$logs/a.building"
+  run suit dispatch status
+  assert_not_contains "$OUT" "building:" "a marker nobody holds the lock for is left over"
+  exec {lockfd}>"$XDG_DATA_HOME/suit/guard/locks/build-suit-opencode-pdf.lock"
+  flock "$lockfd"
+  run suit dispatch status
+  assert_contains "$OUT" "building:   1 plan(s) building their image first"
+  assert_contains "$OUT" "localhost/suit-opencode-pdf ("
+  assert_contains "$OUT" "waiting:    0 plan(s)" "a building plan is not counted as waiting"
+}
+
+test_second_plan_waits_for_the_same_build_and_skips_it() {
+  setup_project
+  local lockfd
+  mkdir -p "$XDG_DATA_HOME/suit/guard/locks"
+  # Hold the build lock as if another plan were building; build the image, then let go.
+  exec {lockfd}>"$XDG_DATA_HOME/suit/guard/locks/build-suit-opencode-pdf.lock"
+  flock "$lockfd"
+  mkplan "$PL" a capabilities=pdf
+  suit plan -C "$P" run a >"$T/out" 2>&1 {lockfd}>&- & # {lockfd}>&-: it must not inherit our lock
+  local runner=$!
+  sleep 1
+  has_status "$PL/a.md" queued || fail "the plan should wait for the build lock, still queued"
+  suit mix pdf >/dev/null 2>&1
+  exec {lockfd}>&-
+  wait "$runner"
+  assert_not_contains "$(cat "$T/out")" "building image"
+  assert_contains "$(cat "$T/out")" "status done"
+}

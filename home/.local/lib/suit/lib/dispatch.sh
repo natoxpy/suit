@@ -284,7 +284,7 @@ suit_dispatch_status() {
   local hkey hst huntil hreason hplans
   local max daily every
   local -A info=()
-  local -a running=() approval=()
+  local -a running=() approval=() building=()
   read -r max daily every < <(suit_dispatch_limits) # what a running dispatcher uses too
   (($# == 0)) || {
     echo "usage: suit dispatch status" >&2
@@ -348,18 +348,23 @@ suit_dispatch_status() {
           suit_plan_alive "$id" || st="$st, NO CONTAINER (will be set to failed)"
           running+=("$(printf '%-16s %-34s %-9s %s' "$name" "$id" "${PLAN_agent:-$SUIT_RUNNER}" "$st")")
           ;;
-        queued)
-          if suit_plan_needs_approval; then
+        queued | approved)
+          # Building its image first (suit_plan_build): it is not in-progress yet.
+          t="$(suit_plan_building "$SUIT_PROJECTS/$key/logs" "$id")"
+          if [[ -n $t ]]; then
+            # The build may end right now and take its marker along: then count from now.
+            line="$(stat -c %Y "$SUIT_PROJECTS/$key/logs/$id.building" 2>/dev/null || echo "$now")"
+            building+=("$(printf '%-16s %-34s %s (%s)' "$name" "$id" "$t" "$(suit_dispatch_ago $((now - line)))")")
+          elif [[ $PLAN_status == approved ]]; then
+            if suit_plan_approved "$plans" "$f"; then
+              queued=$((queued + 1))
+            else
+              approval+=("$(printf '%-16s %-34s changed after approval: suit plan -C %s review %s' "$name" "$id" "$root" "$id")")
+            fi
+          elif suit_plan_needs_approval; then
             approval+=("$(printf '%-16s %-34s suit plan -C %s review %s' "$name" "$id" "$root" "$id")")
           else
             queued=$((queued + 1))
-          fi
-          ;;
-        approved)
-          if suit_plan_approved "$plans" "$f"; then
-            queued=$((queued + 1))
-          else
-            approval+=("$(printf '%-16s %-34s changed after approval: suit plan -C %s review %s' "$name" "$id" "$root" "$id")")
           fi
           ;;
         failed) failed=$((failed + 1)) ;;
@@ -370,6 +375,10 @@ suit_dispatch_status() {
 
   echo "running:    ${#running[@]}"
   for line in "${running[@]}"; do echo "  $line"; done
+  if ((${#building[@]})); then
+    echo "building:   ${#building[@]} plan(s) building their image first"
+    for line in "${building[@]}"; do echo "  $line"; done
+  fi
   echo "waiting:    $queued plan(s) queued or approved (they start when their turn and dependencies come)"
   echo "approval:   ${#approval[@]} plan(s) need you"
   for line in "${approval[@]}"; do echo "  $line"; done

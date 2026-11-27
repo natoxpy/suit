@@ -243,9 +243,14 @@ test_archive_moves_old_done_plans_and_forgets_approvals() {
   touch -d '30 days ago' "$plans/old.md" "$plans/stuck.md"
   mkdir -p "$ad"
   echo h >"$ad/old"
+  mkdir -p "$(dirname "$plans")/logs"
+  echo "run" >"$(dirname "$plans")/logs/old.log"
+  echo "build" >"$(dirname "$plans")/logs/old.build.log"
   run suit plan -C "$p" archive
   assert_rc 0
   [[ -f $plans/archive/old.md && ! -e $plans/old.md ]] || fail "old done plan not archived"
+  [[ -f "$(dirname "$plans")/logs/archive/old.log" && -f "$(dirname "$plans")/logs/archive/old.build.log" ]] ||
+    fail "its log and build log should move to logs/archive/"
   [[ -f $plans/new.md ]] || fail "a recent done plan was archived"
   [[ -f $plans/stuck.md ]] || fail "a failed plan was archived"
   [[ ! -e $ad/old ]] || fail "the approval of an archived plan is still there"

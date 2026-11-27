@@ -7,7 +7,7 @@ network: model         # model (only the agent's model), open (internet) or none
 agent:                 # opencode or claude (empty: the default agent)
 model:                 # empty: the agent's default (claude: sonnet, opus...; opencode: provider/model)
 effort:                # empty: the default (claude: low..max; opencode: a variant of the model)
-capabilities:          # space-separated, e.g. "openscad pdf" (empty: none)
+capabilities:          # space-separated, from "Capabilities for plans" in your instructions (empty: none)
 depends_on: []         # ids of plans that must be done first, e.g. [other-plan-id]
 budget:                # optional: stop the run once it has cost this many dollars, e.g. 0.50 (claude only)
 ---

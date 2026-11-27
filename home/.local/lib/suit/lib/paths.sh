@@ -22,6 +22,7 @@ SUIT_DISPATCH_DAILY="${SUIT_DISPATCH_DAILY:-250}"        # dispatcher: plan star
 SUIT_DISPATCH_INTERVAL="${SUIT_DISPATCH_INTERVAL:-10}"   # dispatcher: seconds between looks
 SUIT_FAIL_HOLD_AFTER="${SUIT_FAIL_HOLD_AFTER:-3}"        # plans of one agent ending without a status in a row before it is held (0 = never)
 SUIT_FAIL_HOLD_MINUTES="${SUIT_FAIL_HOLD_MINUTES:-30}"   # that hold's length; doubles while it keeps failing (up to 8 h)
+SUIT_PLAN_BUILD="${SUIT_PLAN_BUILD:-1}"                  # 1: a plan whose capabilities were never mixed for its agent builds that image first; 0: it is blocked
 SUIT_LIMIT_PAUSE_AT="${SUIT_LIMIT_PAUSE_AT:-0.9}"        # hold an agent when a usage window is this full (SUIT_LIMIT_PAUSE_AT_<agent> for one)
 
 # Everything suit creates at runtime sits under $SUIT_DATA.

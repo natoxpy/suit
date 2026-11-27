@@ -8,6 +8,7 @@
 - status: draft while you write it, queued when it is ready. Never set any other status on a plan you did not run.
 - Plans with mode: ro and network model or none run automatically once queued. Plans with mode: rw or network: open wait for the user's approval: tell them to run `suit plan review <id>`.
 - Pick agent:, model: and effort: from "Agents and models for plans" below, or leave them empty.
+- Pick capabilities: from "Capabilities for plans" below (tools the plan's agent needs, e.g. a browser or openscad), or leave it empty.
 - To wait for plans you queued: `plan-wait <id>...`. It returns after 90 s at most; if it says STILL WAITING, run it again. When all are finished, read each plan's Results.
 
 ## Changing a plan
