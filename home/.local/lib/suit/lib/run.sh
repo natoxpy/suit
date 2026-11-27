@@ -29,7 +29,9 @@ suit_load_runner() {
     return 1
   fi
   RUNNER_NAME="$name"
+  # shellcheck disable=SC2034  # RUNNER_DIR: read by instructions.sh and runner.sh; RUNNER_HOSTS: net.sh
   RUNNER_DIR="$SUIT_LIB/runners/$name"
+  # shellcheck disable=SC2034
   RUNNER_HOSTS=()                # optional in runner.sh: hosts the agent needs in network mode 'model'
   unset -f runner_model_args     # optional in runner.sh: turns -m/-e into agent flags
   RUNNER_PLAN_FLAGS=()           # optional in runner.sh: extra flags for plan runs (no prompts)

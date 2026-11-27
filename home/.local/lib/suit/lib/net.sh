@@ -47,6 +47,7 @@ suit_net_proxy() {
   SUIT_PROXY="http://$ip:8888"
 
   # Both spellings: some tools read only the upper-case names, others (curl) only lower-case.
+  # shellcheck disable=SC2034  # used by run.sh and doctor.sh
   SUIT_NET_FLAGS=(--network "$SUIT_NET_INTERNAL"
     -e "HTTP_PROXY=$SUIT_PROXY" -e "HTTPS_PROXY=$SUIT_PROXY" -e "NO_PROXY=localhost,127.0.0.1"
     -e "http_proxy=$SUIT_PROXY" -e "https_proxy=$SUIT_PROXY" -e "no_proxy=localhost,127.0.0.1")

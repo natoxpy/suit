@@ -41,8 +41,8 @@ if (( $# == 0 )); then
   exit
 fi
 
-cmd="$1"
-case "$cmd" in
+sub="$1"            # not 'cmd': suit_run has an array of that name, and bash scope is dynamic
+case "$sub" in
   help|-h|--help) shift || true; suit_help ;;
   doctor)         shift; suit_doctor "$@" ;;
   run)            shift; suit_run "$@" ;;
@@ -54,6 +54,6 @@ case "$cmd" in
   dispatch)       shift; suit_dispatch "$@" ;;
   # run flags and a directory are accepted without the word 'run': suit -w .
   -r|--ro|-w|--rw|-x|--exec|-R|--ro-dir|-W|--rw-dir|-a|--agent|-m|--model|-e|--effort|-n|--net|--) suit_run "$@" ;;
-  -*)             echo "suit: unknown option '$cmd'. Try 'suit help'." >&2; exit 2 ;;
+  -*)             echo "suit: unknown option '$sub'. Try 'suit help'." >&2; exit 2 ;;
   *)              suit_run "$@" ;;
 esac

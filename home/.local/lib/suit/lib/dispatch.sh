@@ -268,6 +268,7 @@ suit_dispatch_status() {
       suit_plan_file_ok "$f" || continue
       suit_plan_read "$f"
       id="${f##*/}"; id="${id%.md}"
+      # shellcheck disable=SC2154  # PLAN_* are set by suit_plan_read (plan.sh)
       case "$PLAN_status" in
         in-progress)
           # Started when its log last said "starting"; the plan file changes while it runs.

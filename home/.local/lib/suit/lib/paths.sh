@@ -31,6 +31,7 @@ SUIT_STORE_CONF="$SUIT_DATA/containers/storage.conf"
 SUIT_RUNROOT="${XDG_RUNTIME_DIR:-/tmp}/suit-containers"
 
 # Capabilities are searched in your config first, then in the shipped set.
+# shellcheck disable=SC2034  # used by capabilities.sh
 SUIT_CAP_DIRS=("$SUIT_CONFIG/capabilities" "$SUIT_LIB/capabilities")
 
 suit_make_dirs() {

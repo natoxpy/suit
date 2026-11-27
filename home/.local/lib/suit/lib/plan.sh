@@ -418,8 +418,8 @@ suit_plan_run() {
   # needed and suit's cleanup still removes the proxy and temp folders.
   # shellcheck disable=SC2034  # read by suit_run, not here
   local SUIT_HEADLESS=1 SUIT_PLAN_ID="$id" SUIT_PLANS_DIR="$plans"
-  # shellcheck disable=SC2034
   local SUIT_NAME
+  # shellcheck disable=SC2034  # read by suit_run too
   SUIT_NAME="$(suit_plan_container "$id")"
   suit_run "${runargs[@]}" </dev/null >>"$log" 2>&1 || rc=$?
 

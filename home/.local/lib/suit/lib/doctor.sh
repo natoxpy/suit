@@ -288,6 +288,7 @@ suit_doctor_plans() {
       id="${f##*/}"; id="${id%.md}"
       if [[ -n "$(suit_plan_check "$f")" ]]; then n_bad=$(( n_bad + 1 )); fi
       suit_plan_read "$f"
+      # shellcheck disable=SC2154  # PLAN_* are set by suit_plan_read (plan.sh)
       if [[ $PLAN_status == in-progress ]] && (( now - $(stat -c %Y -- "$f") >= 60 )) && ! suit_plan_alive "$id"; then
         n_stuck=$(( n_stuck + 1 ))
       fi
