@@ -19,8 +19,13 @@ while (( $# )); do
 done
 (( ${#ids[@]} )) || { echo "usage: plan-wait <id>... [--timeout SECONDS]" >&2; exit 1; }
 
+# file ID   prints the plan's file: in /plans, or in /plans/archive (archived plans are done)
+file() {
+  if [[ -f $plans/$1.md ]]; then echo "$plans/$1.md"; else echo "$plans/archive/$1.md"; fi
+}
+
 for id in "${ids[@]}"; do
-  [[ -f $plans/$id.md ]] || { echo "plan-wait: no such plan: $plans/$id.md" >&2; exit 1; }
+  [[ -f "$(file "$id")" ]] || { echo "plan-wait: no such plan: $plans/$id.md" >&2; exit 1; }
 done
 
 # field FILE KEY   prints a value from the header only (between the first two --- lines),
@@ -39,7 +44,8 @@ field() {
 
 # describe ID   one line about where a plan stands
 describe() {
-  local f="$plans/$1.md" st mode net
+  local f st mode net
+  f="$(file "$1")"
   st="$(field "$f" status)"; mode="$(field "$f" mode)"; net="$(field "$f" network)"
   case "$st" in
     queued)
@@ -57,7 +63,7 @@ end=$(( SECONDS + timeout ))
 while :; do
   pending=()
   for id in "${ids[@]}"; do
-    case "$(field "$plans/$id.md" status)" in
+    case "$(field "$(file "$id")" status)" in
       done|failed|blocked) ;;
       *) pending+=("$id") ;;
     esac

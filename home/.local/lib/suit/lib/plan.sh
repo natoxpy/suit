@@ -3,6 +3,7 @@
 #   suit plan [-C dir] approve <id> | all [status] [pattern]
 #   suit plan [-C dir] review <id>
 #   suit plan [-C dir] run <id>        run one plan now, headless (the dispatcher will call this)
+#   suit plan [-C dir] archive [days]  move done plans older than that into plans/archive/
 # A plan lives in $SUIT_PROJECTS/<project key>/plans/<id>.md. Files starting with _ are ignored.
 # The format is in plans-template/_template.md.
 
@@ -242,6 +243,20 @@ suit_plan_model_allowed() {
   return 1
 }
 
+# suit_plan_dep_status PLANS ID   prints the status of plan ID, looking in plans/archive/ too
+# (only done plans are archived). Prints nothing if there is no such plan.
+suit_plan_dep_status() {
+  local f
+  for f in "$1/$2.md" "$1/archive/$2.md"; do
+    if suit_plan_file_ok "$f"; then
+      suit_plan_read "$f"
+      printf '%s\n' "$PLAN_status"
+      return 0
+    fi
+  done
+  return 0
+}
+
 # suit_plan_wait_reason PLANS FILE   prints why the plan cannot start now (nothing if it can):
 # its status, a missing approval, or dependencies not done. An approved plan that changed
 # since is reset to draft. Used by suit plan run and by the dispatcher.
@@ -266,10 +281,7 @@ suit_plan_wait_reason() {
   esac
   deps="$PLAN_depends_on"
   for dep in ${deps//[\[\],]/ }; do
-    st=""
-    if suit_plan_file_ok "$plans/$dep.md"; then
-      suit_plan_read "$plans/$dep.md"; st="$PLAN_status"
-    fi
+    st="$(suit_plan_dep_status "$plans" "$dep")"
     if [[ $st != done ]]; then
       echo "waits on $dep (${st:-missing})"
       return 0
@@ -401,7 +413,7 @@ suit_plan() {
   (( $# )) && shift
   case "$sub" in
     ls|list) suit_plan_ls ${dir:+"$dir"} "$@" ;;
-    approve|review)
+    approve|review|archive)
       plans="$(suit_plan_dir_of "$dir")" || return 1
       "suit_plan_$sub" "$plans" "$@" ;;
     run)
@@ -477,6 +489,7 @@ suit_plan_ls() {
     n=0; first=""                        # dependencies that are not done yet
     for dep in ${deps_of[$id]//[\[\],]/ }; do
       [[ ${st_of[$dep]:-} == done ]] && continue
+      [[ -z ${st_of[$dep]:-} && "$(suit_plan_dep_status "$plans" "$dep")" == done ]] && continue
       n=$(( n + 1 ))
       (( n <= 3 )) && first+="${first:+, }${dep#$datep}"
     done
@@ -542,4 +555,43 @@ suit_plan_ls() {
     if [[ -n $hid ]]; then echo "(hidden: ${hid%, }; see: suit plan ls all)"; fi
   fi
   return 0
+}
+
+# suit_plan_archive_dir PLANS   prints plans/archive, creating it. Refuses a symlink there:
+# an agent could plant one pointing at your files, and suit would move plans into them.
+suit_plan_archive_dir() {
+  local a="$1/archive"
+  if [[ -L $a || ( -e $a && ! -d $a ) ]]; then
+    echo "suit plan: $a is not a plain folder; not archiving" >&2
+    return 1
+  fi
+  mkdir -p "$a"
+  printf '%s\n' "$a"
+}
+
+# suit_plan_archive PLANS [days]   moves done plans not changed for DAYS (default
+# SUIT_PLAN_ARCHIVE_DAYS, else 14; 0 = all done plans) into plans/archive/ and forgets their
+# approvals. They still count as done for depends_on. Undo: move a file back.
+suit_plan_archive() {
+  local plans="$1" days="${2:-${SUIT_PLAN_ARCHIVE_DAYS:-14}}" arch ad f id cutoff moved=0
+  [[ $days =~ ^[0-9]+$ ]] || { echo "usage: suit plan archive [days]" >&2; return 2; }
+  arch="$(suit_plan_archive_dir "$plans")" || return 1
+  ad="$(suit_plan_approvals_dir "$plans")"
+  cutoff=$(( $(date +%s) - days * 86400 ))
+  for f in "$plans"/*.md; do
+    suit_plan_file_ok "$f" || continue
+    suit_plan_read "$f"
+    [[ $PLAN_status == done ]] || continue
+    (( $(stat -c %Y -- "$f") <= cutoff )) || continue        # %Y: last change, in seconds
+    id="${f##*/}"; id="${id%.md}"
+    if [[ -e $arch/$id.md ]]; then
+      echo "suit plan: $id is already in the archive; left in place" >&2
+      continue
+    fi
+    mv -- "$f" "$arch/$id.md"
+    rm -f -- "$ad/$id"
+    echo "archived $id"
+    moved=$(( moved + 1 ))
+  done
+  echo "$moved plan(s) archived (done, unchanged for $days days or more) into $arch"
 }

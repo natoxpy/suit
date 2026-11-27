@@ -1,5 +1,5 @@
 # Plans
-/plans holds this project's plans: one markdown file per task, run later by an agent with nobody watching. /plans/_template.md shows the format. A plan's id is its file name without .md.
+/plans holds this project's plans: one markdown file per task, run later by an agent with nobody watching. /plans/_template.md shows the format. A plan's id is its file name without .md. /plans/archive/ holds old done plans: read them for history, but leave them alone (they still count as done for depends_on).
 
 ## Writing a plan
 - Create every new plan with `plan-new <short-name>` (e.g. `plan-new fix-readme`). It prints the file to edit. Never create plan files yourself and never reuse a name: you could overwrite another plan.
