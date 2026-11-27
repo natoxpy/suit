@@ -41,7 +41,7 @@ ${C_B}Run flags${C_R}
   ${C_C}-m${C_R}, --model M     model for the agent (claude: sonnet, opus...; opencode: provider/model)
   ${C_C}-e${C_R}, --effort E    thinking effort (claude: low..max; opencode: a variant of the model)
                       interactive opencode ignores -m/-e: pick the model with /models
-  ${C_C}-n${C_R}, --net MODE   network: model (only the agent's model and SUIT_NET_ALLOW),
+  ${C_C}-n${C_R}, --net MODE    network: model (only the agent's model and SUIT_NET_ALLOW),
                       open (internet) or none (default: ${SUIT_NET})
   ${C_C}-x${C_R}, --exec        run a command in the container instead of the agent (bare -x gives a shell)
   ${C_C}-R${C_R}, --ro-dir P    keep sub-path P read-only inside a writable project

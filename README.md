@@ -1,38 +1,159 @@
 # suit
 
-Compose capabilities (OpenSCAD, PDF tools, a headless browser, ...) into containers and hand them
-to AI agents, with the agent told exactly what it has.
+suit runs AI coding agents (opencode, Claude Code) in locked-down containers. You choose the
+tools the container has ("capabilities": OpenSCAD, PDF tools, a headless browser, Java,
+LibreOffice, ...), and the agent is told exactly what it has, which folders it can see and what
+network it can reach. Agents can also write **plans**: small tasks that run later, headless, on
+their own or after your approval.
 
-Status: `run`, `mix`, `list`, `remove`, `rebuild`, `doctor`, `help` and `plan ls` work.
-`plan review`, `plan approve`, `plan run` and `dispatch` work too.
-
-## Layout
-- `home/` is a GNU Stow package that mirrors `$HOME` (code only).
-- Runtime data lives in `~/.local/share/suit`; your settings in `~/.config/suit/suit.env`
-  (start from `suit.env.example`).
-- Container engine: podman (rootless). Set `SUIT_ENGINE` to change it.
-- Network: by default an agent reaches only its model (and hosts in `SUIT_NET_ALLOW`) through a
-  small proxy. `suit -n open` gives full internet, `suit -n none` no network.
+- Rootless podman; the project is the only host folder a container sees, read-only by default.
+- By default an agent reaches only its model, through a small proxy.
+- Plain bash, installed with GNU Stow. Arch Linux is the home platform.
 
 ## Install
-    ./install.sh
-    suit doctor
-    suit rebuild
 
-Remove with `./install.sh --uninstall`. See `host/README.md` for one-time host steps.
+One-time host setup (rootless podman, subuid ranges, stow): see [host/README.md](host/README.md).
 
-## opencode
-To use your own model server, copy
-`home/.local/lib/suit/runners/opencode/opencode.json.example` to
-`~/.config/suit/runners/opencode/opencode.json` and edit it. Without it, a minimal default is used.
+    ./install.sh          # links suit into ~ (stow); touches nothing else
+    suit doctor           # host checks
+    suit rebuild          # builds the base, the proxy and both agents (slow the first time)
+    suit doctor --deep    # starts containers and checks the isolation
 
-## Models for plans
-Agents that write plans are told which models they may pick from each agent's `models.md`.
-Write your own in `~/.config/suit/runners/<agent>/models.md` (it replaces the shipped one), e.g.
+Optional: `sudo pacman -S jq` so `suit plan log` can show plan logs readably.
+Settings go in `~/.config/suit/suit.env`: start from [suit.env.example](suit.env.example), which
+lists every setting with its default.
 
-    - local/qwen3.8: default for most tasks. Variants: high (slow, careful).
+Remove: `./install.sh --uninstall` (links only), or add `--purge-data` / `--purge-config`.
+
+## Sessions
+
+    suit ~/projects/thing                  # opencode, project read-only
+    suit -w ~/projects/thing               # writable
+    suit -a claude -m sonnet -e low .      # Claude Code, with a model and an effort
+    suit pdf openscad -w .                 # with two capabilities (build first: suit mix pdf openscad)
+    suit -x . -- python --version          # run a command instead of the agent (bare -x: a shell)
+
+| Flag | Meaning |
+|---|---|
+| `-w` / `-r` | project writable / read-only (default) |
+| `-R P` / `-W P` | keep sub-path P read-only in a writable project / writable in a read-only one |
+| `-a NAME` | agent: `opencode` (default, `SUIT_RUNNER`) or `claude` |
+| `-m M`, `-e E` | model and effort. claude: `sonnet`, `opus`...; effort `low`..`max`. opencode: `provider/model`, effort = a variant of it (headless only) |
+| `-n MODE` | network: `model` (default), `open`, `none` |
+| `-x` | run a command in the container instead of the agent |
+
+Every container gets, besides the project at `/workspace`:
+
+- `/scratch`: persistent, per project, shared by every agent on that project;
+- `/plans`: the project's plans (writable);
+- a throwaway home and `/tmp`;
+- instructions describing all of the above (mode, mounts, network, capabilities, plan rules).
+
+suit refuses to mount `/`, your home or a folder above it, and its own data and settings.
+
+## Capabilities
+
+A capability is a folder with a Dockerfile fragment and a `capability.md` (first line: the
+description shown by `suit list`; the rest: notes for the agent). Shipped: `browser`, `java17`,
+`libre`, `node`, `openscad`, `pdf`, `python`. Your own go in `~/.config/suit/capabilities/<name>/`
+and win over shipped ones with the same name.
+
+    suit list                   # agents, capabilities, built images (and which are stale)
+    suit mix pdf openscad       # build base + capabilities + the default agent (-a for another)
+    suit remove pdf openscad
+
+Images know what they were built from: `suit list` marks an image stale when the base, its agent
+or one of its capabilities changed, and says which. `suit rebuild` rebuilds; `suit rebuild --fresh`
+skips the build cache so packages really update.
+
+## Agents
+
+- **opencode**: your config goes in `~/.config/suit/runners/opencode/opencode.json` (start from
+  `home/.local/lib/suit/runners/opencode/opencode.json.example`); logins from `/connect` persist.
+- **claude** (Claude Code): log in once interactively, `suit -a claude -n open .`; the login
+  persists.
+
+Each agent keeps its state in `~/.local/share/suit/agents/<agent>/`. Plan runs see that state but
+cannot change it (overlay mounts); only a login they refreshed is saved back.
+
+## Network
+
+| Mode | What the agent can reach |
+|---|---|
+| `model` (default) | only its model's hosts plus `SUIT_NET_ALLOW`, through a per-run proxy; nothing can go around it |
+| `open` | the internet |
+| `none` | nothing |
+
+When the proxy refused something, suit says so at the end of the session (or in the plan's log):
+`suit: the proxy refused: pypi.org (add them to SUIT_NET_ALLOW ...)`.
+
+## Plans
+
+A plan is a markdown file with a small header, one task each, run later by an agent with nobody
+watching. Agents write them inside a session (`plan-new <name>` creates one from the template)
+and can wait for them (`plan-wait <id>`). A plan runs:
+
+- **on its own**, once queued, if it is read-only and has no internet (`mode: ro`, `network: model`
+  or `none`);
+- **after your approval** if it writes (`mode: rw`) or wants the internet (`network: open`).
+  An approval covers exactly the text you approved: any later edit resets the plan to draft.
+
+```
+---
+id: 2026-01-31-fix-readme
+status: queued          # draft | queued | approved | in-progress | done | failed | blocked
+project: .
+mode: ro                # ro | rw
+network: model          # model | open | none
+agent:                  # opencode | claude (empty: the default)
+model:                  # allowed models: SUIT_MODELS_<agent> in suit.env
+effort:
+capabilities:
+depends_on: []
+---
+# Goal / # Context / # Steps / # Done when / # Results
+```
+
+    suit plan                       # this project's plans: what needs you first
+    suit plan review <id>           # read it, approve it
+    suit plan approve <id>|all
+    suit plan run <id>              # run one now (the dispatcher does this for you)
+    suit plan log <id> [--full]     # what the agent did: commands, files, errors, answer, cost
+    suit plan stop <id>
+    suit plan archive [days]        # move old done plans (and their logs) to plans/archive/
+
+`-C <dir>` picks another project: `suit plan -C ~/projects/thing review fix`.
+Tell planners which models to use in `~/.config/suit/runners/<agent>/models.md`.
 
 ## Dispatcher
-`suit dispatch` runs queued and approved plans by itself. Run it in a terminal, or as a user
-service: `systemctl --user enable --now suit-dispatch` (output: `journalctl --user -u suit-dispatch`).
-Stopping it lets running plans finish first.
+
+`suit dispatch` runs queued and approved plans of every project you used suit in, one at a time
+by default, in dependency order. It never starts by itself.
+
+    suit dispatch                   # in this terminal
+    suit dispatch start             # as a systemd user service (enable it: systemctl --user enable suit-dispatch)
+    suit dispatch status            # running plans, plans waiting for you, limits
+    suit dispatch pause | resume    # keep running but start nothing new
+    suit dispatch stop [--now]      # let running plans finish (--now: stop them too)
+
+Limits in `suit.env`, reread while it runs: `SUIT_DISPATCH_MAX` (plans at once, 1),
+`SUIT_DISPATCH_DAILY` (starts per day, 250), `SUIT_DISPATCH_INTERVAL` (seconds, 10). Only one
+writable plan runs per project at a time.
+
+## Files
+
+| Where | What |
+|---|---|
+| `~/.config/suit/` | `suit.env`, your capabilities, agent configs and `models.md`, notes overriding the shipped agent notes |
+| `~/.local/share/suit/projects/<name>-<hash>/` | per project: `plans/`, `scratch/`, `logs/` |
+| `~/.local/share/suit/agents/` | agent logins and state |
+| `~/.local/share/suit/guard/` | approvals, locks, dispatcher state; never mounted into a container |
+| `~/.local/share/suit/containers/` | suit's own image store |
+
+## Development
+
+    tests/run                 # the whole suite (~1 minute); tests/run plans run ... for some areas
+
+The tests are plain bash with a fake podman: they need no containers and never touch your real
+suit data. Lint with `shellcheck` (settings in `.shellcheckrc`) and format with `shfmt`
+(`.editorconfig`). Notes for AI assistants working on suit are in `CLAUDE.md`.
