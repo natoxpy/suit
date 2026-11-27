@@ -4,7 +4,8 @@
 #   images/   one folder per built image: its labels (one file each), .tag, .id
 #   alive/    one file per running container (container exists / stop / rm)
 #   net/      one file per network
-# 'run' without -d plays the container. If the command is an agent told to execute a plan, it
+# 'run' without -d plays the container (and copies the agent's instructions to
+# $FAKE_DIR/instructions). If the command is an agent told to execute a plan, it
 # acts out $FAKE_AGENT on that plan:
 #   done (default) | failed | blocked: set that status    none: leave the status alone
 #   slow:N: wait N seconds (or until stopped), then done
@@ -94,6 +95,12 @@ case "${1:-}" in
       exit 0
     fi
     [[ -n $name ]] && touch "$D/alive/$name"
+    # Keep a copy of the agent's instructions file (suit deletes it after the run).
+    for ((i = 0; i < ${#args[@]}; i++)); do
+      if [[ ${args[i]} == -v && ${args[i + 1]} =~ :/home/node/.*(CLAUDE|AGENTS)\.md:ro$ ]]; then
+        cp "${args[i + 1]%%:*}" "$D/instructions"
+      fi
+    done
     # An agent told to execute a plan: find the plans folder and the plan.
     plans="" id=""
     for ((i = 0; i < ${#args[@]}; i++)); do

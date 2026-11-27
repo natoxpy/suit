@@ -82,6 +82,15 @@ mkplan() {
   } >"$plans/$id.md"
 }
 
+# build_images   builds base, proxy and both agents in the fake podman (suit rebuild)
+build_images() { suit rebuild >/dev/null 2>&1 || fail "suit rebuild failed in the fake podman"; }
+
+# agent_call   prints the last `podman run` that started an agent (not the proxy)
+agent_call() { grep '^run ' "$FAKE_DIR/calls" | grep -v -- ' -d ' | tail -n 1; }
+
+# calls   prints every podman call so far
+calls() { cat "$FAKE_DIR/calls" 2>/dev/null; }
+
 # status_of FILE   prints the status: line of a plan's header
 status_of() { awk '/^---$/ { if (++h == 2) exit; next } h == 1 && /^status:/ { print $2; exit }' "$1"; }
 

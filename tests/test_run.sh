@@ -1,0 +1,265 @@
+# shellcheck disable=SC2154  # OUT and RC are set by run() in lib.sh, which sources this file
+# suit run: from arguments to the podman command, the instructions, the network and cleanup.
+# Network mode is 'open' unless a test is about the network, to keep the calls simple.
+
+# ---------------------------------------------------------------- mounts and mode
+
+test_project_is_read_only_by_default_and_rw_with_w() {
+  local p
+  p="$(project p)"
+  build_images
+  SUIT_NET=open suit "$p" >/dev/null
+  assert_contains "$(agent_call)" "-v $p:/workspace:ro"
+  SUIT_NET=open suit -w "$p" >/dev/null
+  assert_contains "$(agent_call)" "-v $p:/workspace:rw"
+}
+
+test_sub_paths_ro_and_rw() {
+  local p
+  p="$(project p)"
+  mkdir -p "$p/src" "$p/docs"
+  build_images
+  SUIT_NET=open suit -w -R docs "$p" >/dev/null
+  assert_contains "$(agent_call)" "-v $p/docs:/workspace/docs:ro"
+  SUIT_NET=open suit -W src "$p" >/dev/null
+  assert_contains "$(agent_call)" "-v $p/src:/workspace/src:rw"
+}
+
+test_sub_path_must_be_inside_the_project() {
+  local p
+  p="$(project p)"
+  project other >/dev/null
+  build_images
+  run env SUIT_NET=open "$SUIT" -W "$HOME/other" "$p"
+  assert_rc 1
+  assert_contains "$OUT" "is not inside"
+}
+
+test_scratch_plans_and_tools_are_mounted() {
+  local p call
+  p="$(project p)"
+  build_images
+  SUIT_NET=open suit "$p" >/dev/null
+  call="$(agent_call)"
+  assert_contains "$call" ":/scratch "
+  assert_contains "$call" ":/plans "
+  assert_contains "$call" ":/plans/_template.md:ro"
+  assert_contains "$call" ":/usr/local/bin/plan-wait:ro"
+  assert_contains "$call" ":/usr/local/bin/plan-new:ro"
+}
+
+test_hardening_flags_are_always_there() {
+  local p call
+  p="$(project p)"
+  build_images
+  SUIT_NET=open suit "$p" >/dev/null
+  call="$(agent_call)"
+  assert_contains "$call" "--cap-drop ALL"
+  assert_contains "$call" "--security-opt no-new-privileges"
+  assert_contains "$call" "--userns=keep-id"
+}
+
+# ---------------------------------------------------------------- what runs
+
+test_x_runs_a_command_or_bash() {
+  local p
+  p="$(project p)"
+  build_images
+  SUIT_NET=open suit -x "$p" -- echo hi >/dev/null
+  assert_contains "$(agent_call)" "localhost/suit-opencode echo hi"
+  SUIT_NET=open suit -x "$p" >/dev/null
+  [[ "$(agent_call)" == *"localhost/suit-opencode bash" ]] || fail "bare -x should run bash: $(agent_call)"
+}
+
+test_headless_runs_the_headless_command_and_needs_a_task() {
+  local p
+  p="$(project p)"
+  build_images
+  SUIT_NET=open SUIT_HEADLESS=1 suit -a claude "$p" "say hi" >/dev/null
+  assert_contains "$(agent_call)" "localhost/suit-claude claude -p say hi"
+  run env SUIT_NET=open SUIT_HEADLESS=1 "$SUIT" -a claude "$p"
+  assert_rc 2
+  assert_contains "$OUT" "headless mode needs a task"
+}
+
+test_container_name_from_suit_name() {
+  local p
+  p="$(project p)"
+  build_images
+  SUIT_NET=open SUIT_NAME=my-box suit "$p" >/dev/null
+  assert_contains "$(agent_call)" "--name my-box"
+}
+
+test_unknown_agent_and_missing_image() {
+  local p
+  p="$(project p)"
+  run env SUIT_NET=open "$SUIT" -a nosuch "$p"
+  assert_rc 1
+  assert_contains "$OUT" "unknown agent 'nosuch'"
+  run env SUIT_NET=open "$SUIT" "$p" # nothing built yet
+  assert_rc 1
+  assert_contains "$OUT" "Run: suit rebuild opencode"
+}
+
+# ---------------------------------------------------------------- model and effort
+
+test_claude_model_and_effort() {
+  local p
+  p="$(project p)"
+  build_images
+  SUIT_NET=open suit -a claude -m sonnet -e low "$p" >/dev/null
+  assert_contains "$(agent_call)" "claude --model sonnet --effort low"
+}
+
+test_opencode_model_and_effort_headless() {
+  local p
+  p="$(project p)"
+  build_images
+  SUIT_NET=open SUIT_HEADLESS=1 suit -a opencode -m local/qwen -e high "$p" "do it" >/dev/null
+  assert_contains "$(agent_call)" "opencode run --model local/qwen#high do it"
+}
+
+test_opencode_interactive_ignores_model_with_a_note() {
+  local p
+  p="$(project p)"
+  build_images
+  run env SUIT_NET=open "$SUIT" -a opencode -m local/qwen "$p"
+  assert_rc 0
+  assert_contains "$OUT" "interactive opencode has no model flag"
+  assert_not_contains "$(agent_call)" "--model"
+}
+
+test_opencode_effort_needs_a_model_with_a_provider() {
+  local p
+  p="$(project p)"
+  build_images
+  run env SUIT_NET=open SUIT_HEADLESS=1 "$SUIT" -a opencode -e high "$p" "x"
+  assert_rc 1
+  assert_contains "$OUT" "needs -m provider/model"
+  run env SUIT_NET=open SUIT_HEADLESS=1 "$SUIT" -a opencode -m qwen "$p" "x"
+  assert_rc 1
+  assert_contains "$OUT" "written provider/model, e.g. local/qwen"
+}
+
+# ---------------------------------------------------------------- capabilities
+
+test_capability_words_pick_the_mix_image() {
+  local p
+  p="$(project p)"
+  build_images
+  run env SUIT_NET=open "$SUIT" pdf "$p"
+  assert_rc 1
+  assert_contains "$OUT" "Run: suit mix -a opencode pdf"
+  suit mix pdf >/dev/null 2>&1
+  SUIT_NET=open suit pdf "$p" >/dev/null
+  assert_contains "$(agent_call)" "localhost/suit-opencode-pdf"
+}
+
+# ---------------------------------------------------------------- instructions
+
+test_instructions_say_mode_mounts_network_and_plans() {
+  local p
+  p="$(project p)"
+  build_images
+  SUIT_NET=open suit "$p" >/dev/null
+  assert_file_has "$FAKE_DIR/instructions" "mounted READ-ONLY this session"
+  assert_file_has "$FAKE_DIR/instructions" "Internet works."
+  assert_file_has "$FAKE_DIR/instructions" "# Plans"
+  assert_file_has "$FAKE_DIR/instructions" "# Agents and models for plans"
+  SUIT_NET=open suit -w "$p" >/dev/null
+  assert_file_has "$FAKE_DIR/instructions" "mounted WRITABLE this session"
+}
+
+test_instructions_list_capabilities() {
+  local p
+  p="$(project p)"
+  build_images
+  suit mix pdf >/dev/null 2>&1
+  SUIT_NET=open suit pdf "$p" >/dev/null
+  assert_file_has "$FAKE_DIR/instructions" "# Capabilities this session"
+  assert_file_has "$FAKE_DIR/instructions" "## pdf"
+}
+
+test_your_notes_replace_the_shipped_ones() {
+  local p
+  p="$(project p)"
+  build_images
+  mkdir -p "$XDG_CONFIG_HOME/suit/notes"
+  echo "MY OWN BASE NOTES" >"$XDG_CONFIG_HOME/suit/notes/base.md"
+  SUIT_NET=open suit "$p" >/dev/null
+  assert_file_has "$FAKE_DIR/instructions" "MY OWN BASE NOTES"
+}
+
+# ---------------------------------------------------------------- network
+
+test_network_none() {
+  local p
+  p="$(project p)"
+  build_images
+  run env SUIT_NET=none "$SUIT" "$p"
+  assert_contains "$OUT" "the agent cannot reach its model"
+  assert_contains "$(agent_call)" "--network=none"
+  assert_file_has "$FAKE_DIR/instructions" "No network at all."
+}
+
+test_network_open_starts_no_proxy() {
+  local p
+  p="$(project p)"
+  build_images
+  SUIT_NET=open suit "$p" >/dev/null
+  assert_not_contains "$(grep '^run ' "$FAKE_DIR/calls")" " -d " "podman runs"
+  assert_not_contains "$(agent_call)" "--network"
+}
+
+test_network_model_uses_a_proxy_and_removes_it() {
+  local p call
+  p="$(project p)"
+  build_images
+  SUIT_NET_ALLOW="docs.python.org" suit -a claude "$p" >/dev/null
+  call="$(agent_call)"
+  assert_contains "$call" "--network suit-internal"
+  assert_contains "$call" "HTTPS_PROXY=http://10.89.0.5:8888"
+  assert_contains "$call" "https_proxy=http://10.89.0.5:8888"
+  assert_contains "$(calls)" "network create --internal suit-internal"
+  assert_contains "$(calls)" "--network suit-egress --network suit-internal"
+  assert_contains "$(calls)" "rm -f -t 0 suit-proxy-"
+  assert_file_has "$FAKE_DIR/instructions" "- api.anthropic.com"
+  assert_file_has "$FAKE_DIR/instructions" "- docs.python.org"
+}
+
+test_network_model_needs_the_proxy_image() {
+  local p
+  p="$(project p)"
+  build_images
+  rm -rf "$FAKE_DIR/images/localhost_suit-proxy"
+  run "$SUIT" "$p"
+  assert_rc 1
+  assert_contains "$OUT" "Run: suit rebuild proxy"
+}
+
+test_unknown_network_mode() {
+  local p
+  p="$(project p)"
+  run "$SUIT" -n web "$p"
+  assert_rc 2
+  assert_contains "$OUT" "unknown network mode 'web'"
+}
+
+# ---------------------------------------------------------------- cleanup
+
+test_temp_folders_are_removed() {
+  local p
+  p="$(project p)"
+  build_images
+  suit "$p" >/dev/null
+  assert_eq "" "$(ls -A "$XDG_DATA_HOME/suit/tmp")" "left in suit's tmp"
+}
+
+test_temp_folders_are_removed_after_a_failure_too() {
+  local p
+  p="$(project p)"
+  build_images
+  run env SUIT_HEADLESS=1 "$SUIT" -a opencode -e high "$p" "x" # fails in runner_model_args
+  assert_rc 1
+  assert_eq "" "$(ls -A "$XDG_DATA_HOME/suit/tmp")" "left in suit's tmp"
+}
