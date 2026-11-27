@@ -17,6 +17,8 @@ runner_prepare() {
 
   RUNNER_MOUNTS=(
     --tmpfs "/home/node/.local:rw,exec,nosuid,nodev,mode=1777"
+    --tmpfs "/home/node/.cache:rw,exec,nosuid,nodev,mode=1777"
+    --tmpfs "/home/node/.config:rw,exec,nosuid,nodev,mode=1777"
     -v "$d/share:/home/node/.local/share"
     -v "$d/state:/home/node/.local/state/opencode"
     -v "$d/cache:/home/node/.cache/opencode"
