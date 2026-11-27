@@ -24,7 +24,7 @@ suit_mix() {
 
   for name in "${caps[@]}"; do
     [[ $name =~ ^[a-z0-9_]+$ ]] || { echo "suit mix: bad capability name '$name' (use a-z, 0-9, _)" >&2; return 2; }
-    suit_cap_dir "$name" >/dev/null || { echo "suit mix: unknown capability '$name'. Try: suit list" >&2; return 1; }
+    suit_cap_dir "$name" >/dev/null || { echo "suit mix: unknown capability '$name' (it needs a Dockerfile and a capability.md). Try: suit list" >&2; return 1; }
   done
   [[ -f "$SUIT_LIB/runners/$agent/Dockerfile" ]] || { echo "suit mix: unknown agent '$agent'" >&2; return 1; }
 
@@ -36,6 +36,7 @@ suit_mix() {
   mixed="$SUIT_IMAGE_PREFIX-mix-$key"
   base_id="$(suit_base_id)"
   ctx="$(mktemp -d "$SUIT_TMP/mix.XXXXXX")"
+  SUIT_CLEANUP+=("$ctx")
 
   {
     echo "FROM $SUIT_IMAGE_PREFIX-base"
@@ -51,8 +52,6 @@ suit_mix() {
       -t "$SUIT_IMAGE_PREFIX-$agent-$key" \
       -f "$SUIT_LIB/runners/$agent/Dockerfile" "$SUIT_LIB/runners/$agent" || rc=$?
   fi
-
-  rm -rf "$ctx"
   return "$rc"
 }
 

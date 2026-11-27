@@ -27,7 +27,7 @@ suit_rebuild() {
           -t "$SUIT_IMAGE_PREFIX-$target" \
           -f "$SUIT_LIB/runners/$target/Dockerfile" "$SUIT_LIB/runners/$target"
       else
-        echo "suit rebuild: unknown target '$target'. Try: base, mixes, $(suit_runners | paste -sd' ' | sed 's/ /, /g')" >&2
+        echo "suit rebuild: unknown target '$target'. Try: all, base, mixes, $(suit_runners | paste -sd' ' | sed 's/ /, /g')" >&2
         return 64
       fi
       ;;

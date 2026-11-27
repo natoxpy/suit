@@ -69,7 +69,8 @@ suit_run() {
 
   dir="${dir:-${SUIT_DEFAULT_DIR:-.}}"
   real="$(realpath -e -- "$dir" 2>/dev/null)" || {
-    echo "suit run: '$dir' is not a directory" >&2; return 1; }
+    echo "suit run: '$dir' does not exist" >&2; return 1; }
+  [[ -d $real ]] || { echo "suit run: '$dir' is not a directory" >&2; return 1; }
   dir="$real"
   if [[ $dir == / || $dir == "$HOME" ]]; then
     echo "suit run: refusing to mount '$dir' (too broad). Use a project folder." >&2; return 1
@@ -101,6 +102,7 @@ suit_run() {
   key="$(suit_project_key "$dir")"
   mkdir -p "$SUIT_PROJECTS/$key/scratch"
   run="$(mktemp -d "$SUIT_TMP/run.XXXXXX")"
+  SUIT_CLEANUP+=("$run")
 
   SUIT_MOUNT_NOTES+=(
     "/workspace: the project ($([[ $mode == ro ]] && echo read-only || echo writable))"
@@ -138,7 +140,5 @@ suit_run() {
     -v "$run/INSTRUCTIONS:$RUNNER_INSTRUCTIONS:ro" \
     -w /workspace \
     "$img" "${cmd[@]}" "${args[@]}" || rc=$?
-
-  rm -rf "$run"
   return "$rc"
 }

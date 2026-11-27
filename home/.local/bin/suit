@@ -13,10 +13,12 @@ source "$SUIT_LIB/lib/help.sh"
 source "$SUIT_LIB/lib/instructions.sh"
 source "$SUIT_LIB/lib/capabilities.sh"
 source "$SUIT_LIB/lib/mix.sh"
-source "$SUIT_LIB/lib/mix.sh"
 source "$SUIT_LIB/lib/run.sh"
 source "$SUIT_LIB/lib/rebuild.sh"
 source "$SUIT_LIB/lib/doctor.sh"
+
+# Delete temp folders on every exit: normal end, an error under set -e, or Ctrl-C.
+trap suit_cleanup EXIT
 
 not_yet() { echo "suit: '$1' is not implemented yet." >&2; exit 64; }
 
@@ -33,12 +35,12 @@ case "$cmd" in
   run)            shift; suit_run "$@" ;;
   rebuild)        shift; suit_rebuild "$@" ;;
   mix)            shift; suit_mix "$@" ;;
-  list)           shift; suit_list ;;
+  list)           shift; suit_list "$@" ;;
   remove)         shift; suit_remove "$@" ;;
   plan)           shift; not_yet plan ;;
   dispatch)       shift; not_yet dispatch ;;
   # run flags and a directory are accepted without the word 'run': suit -w .
-  -r|--ro|-w|--rw|-x|--exec|-R|--ro-dir|-W|--rw-dir|-a|--agent) suit_run "$@" ;;
+  -r|--ro|-w|--rw|-x|--exec|-R|--ro-dir|-W|--rw-dir|-a|--agent|--) suit_run "$@" ;;
   -*)             echo "suit: unknown option '$cmd'. Try 'suit help'." >&2; exit 2 ;;
   *)              suit_run "$@" ;;
 esac

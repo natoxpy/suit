@@ -1,0 +1,4 @@
+# Copies of the old scripts, kept for porting only.
+old/
+# Your real settings live in ~/.config/suit; never commit a copy.
+suit.env

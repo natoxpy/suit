@@ -1,8 +1,8 @@
-# instructions.sh: builds the AGENTS.md the agent reads at startup.
-# Reads SUIT_MOUNT_NOTES (array), caps (array) and RUNNER_DIR from the caller. Prints to stdout.
+# instructions.sh: builds the instructions file the agent reads at startup
+# (mounted at the runner's RUNNER_INSTRUCTIONS path: AGENTS.md, CLAUDE.md, ...).
 
 # suit_instructions <ro|rw> [rel|STATE ...]
-# Reads SUIT_MOUNT_NOTES (array) and RUNNER_DIR from the caller. Prints to stdout.
+# Reads SUIT_MOUNT_NOTES (array), caps (array) and RUNNER_DIR from the caller. Prints to stdout.
 suit_instructions() {
   local mode="$1" n base
   shift

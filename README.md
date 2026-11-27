@@ -1,17 +1,25 @@
 # suit
 
-Compose capabilities (OpenSCAD, Java, LibreOffice, ...) into containers and hand them to AI agents,
-with the agent told exactly what it has.
+Compose capabilities (OpenSCAD, PDF tools, a headless browser, ...) into containers and hand them
+to AI agents, with the agent told exactly what it has.
 
-Status: skeleton. `suit help` and `suit doctor` work; everything else is a stub.
+Status: `run`, `mix`, `list`, `remove`, `rebuild`, `doctor` and `help` work. `plan` and `dispatch`
+are not implemented yet.
 
 ## Layout
 - `home/` is a GNU Stow package that mirrors `$HOME` (code only).
-- Runtime data lives in `~/.local/share/suit`; your settings in `~/.config/suit/suit.env`.
+- Runtime data lives in `~/.local/share/suit`; your settings in `~/.config/suit/suit.env`
+  (start from `suit.env.example`).
 - Container engine: podman (rootless). Set `SUIT_ENGINE` to change it.
 
 ## Install
     ./install.sh
     suit doctor
+    suit rebuild
 
 Remove with `./install.sh --uninstall`. See `host/README.md` for one-time host steps.
+
+## opencode
+To use your own model server, copy
+`home/.local/lib/suit/runners/opencode/opencode.json.example` to
+`~/.config/suit/runners/opencode/opencode.json` and edit it. Without it, a minimal default is used.

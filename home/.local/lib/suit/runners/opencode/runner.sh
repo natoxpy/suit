@@ -15,6 +15,8 @@ runner_prepare() {
   [[ -f $cfg ]] || cfg="$RUNNER_DIR/opencode.json"
   cp -- "$cfg" "$run/opencode.json"
 
+  # Files mounted inside $d/config (AGENTS.md, opencode.json) leave empty placeholders
+  # there on the host. That is expected.
   RUNNER_MOUNTS=(
     --tmpfs "/home/node/.local:rw,exec,nosuid,nodev,mode=1777"
     --tmpfs "/home/node/.cache:rw,exec,nosuid,nodev,mode=1777"

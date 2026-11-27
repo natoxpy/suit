@@ -1,10 +1,11 @@
 # capabilities.sh: find and describe capabilities.
 
-# suit_cap_dir NAME   prints the folder of a capability. Your config wins over the shipped set.
+# suit_cap_dir NAME   prints the folder of a capability (it needs Dockerfile and capability.md).
+# Your config wins over the shipped set.
 suit_cap_dir() {
   local d
   for d in "${SUIT_CAP_DIRS[@]}"; do
-    [[ -f "$d/$1/Dockerfile" ]] && { printf '%s\n' "$d/$1"; return 0; }
+    [[ -f "$d/$1/Dockerfile" && -f "$d/$1/capability.md" ]] && { printf '%s\n' "$d/$1"; return 0; }
   done
   return 1
 }
@@ -15,7 +16,7 @@ suit_cap_names() {
   local -a names=()
   for d in "${SUIT_CAP_DIRS[@]}"; do
     for f in "$d"/*/Dockerfile; do
-      [[ -f $f ]] || continue
+      [[ -f $f && -f "$(dirname "$f")/capability.md" ]] || continue
       names+=("$(basename "$(dirname "$f")")")
     done
   done
@@ -32,6 +33,7 @@ suit_cap_desc() {
 
 # suit list
 suit_list() {
+  (( $# == 0 )) || { echo "suit list: takes no arguments" >&2; return 2; }
   suit_list_agents
   echo
   local name dir src desc

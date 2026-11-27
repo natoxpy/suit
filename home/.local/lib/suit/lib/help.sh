@@ -19,7 +19,7 @@ ${C_B}Commands${C_R}
   ${C_C}mix${C_R}        build an image for a set of capabilities:  suit mix [-a agent] <capability>...
   ${C_C}list${C_R}       show agents, capabilities and built images
   ${C_C}remove${C_R}     delete a mix:  suit remove [-a agent] <capability>...
-  ${C_C}rebuild${C_R}    rebuild images:  suit rebuild [base|mixes|<agent>]   (no argument: everything)
+  ${C_C}rebuild${C_R}    rebuild images:  suit rebuild [all|base|mixes|<agent>]   (default: all)
   ${C_C}plan${C_R}       list, review and approve plans ${C_D}(not implemented yet)${C_R}
   ${C_C}dispatch${C_R}   start the plan dispatcher ${C_D}(not implemented yet)${C_R}
   ${C_C}doctor${C_R}     check that the setup is working and safe:  suit doctor [--deep]
@@ -32,6 +32,9 @@ ${C_B}Run flags${C_R}
   ${C_C}-R${C_R}, --ro-dir P    keep sub-path P read-only inside a writable project
   ${C_C}-W${C_R}, --rw-dir P    make sub-path P writable inside a read-only project
   ${C_C}--${C_R}                everything after goes to the agent, or is the command with -x
+
+  Words before the directory that name a capability are taken as capabilities,
+  so a folder called 'python' must be given as ./python.
 
 ${C_B}Examples${C_R}
   suit ~/box                        read-only session in ~/box

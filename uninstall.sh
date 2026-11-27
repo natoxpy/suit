@@ -55,9 +55,9 @@ echo "links removed."
 if (( purge_data )); then
   if [[ "$SUIT_ENGINE" == podman ]] && command -v podman >/dev/null 2>&1; then
     # Image layers are owned by subordinate uids; only 'podman unshare' can delete them.
-    env -u CONTAINERS_STORAGE_CONF podman unshare rm -rf -- "$SUIT_DATA"
+    env -u CONTAINERS_STORAGE_CONF podman unshare rm -rf -- "$SUIT_DATA" "$SUIT_RUNROOT"
   else
-    rm -rf -- "$SUIT_DATA"
+    rm -rf -- "$SUIT_DATA" "$SUIT_RUNROOT"
   fi
   if [[ -e "$SUIT_DATA" ]]; then
     echo "uninstall: some files could not be deleted from $SUIT_DATA." >&2

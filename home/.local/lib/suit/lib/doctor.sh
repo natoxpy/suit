@@ -2,9 +2,22 @@
 #   suit doctor           host checks
 #   suit doctor --deep    also start containers and verify the isolation properties
 
+# Result lines. They use the locals fail, ok_m and bad_m of suit_doctor, which bash
+# makes visible to the functions it calls (dynamic scoping).
+suit_ok() { printf '  %s %s\n' "$ok_m" "$1"; }
+suit_bad() {
+  printf '  %s %s\n' "$bad_m" "$1"
+  fail=1
+}
+suit_warn() { printf '  warn %s\n' "$1"; } # does not fail the run
+
 suit_doctor() {
   local fail=0 ok_m bad_m deep=0
-  [[ "${1:-}" == --deep ]] && deep=1
+  case "${1:-}" in
+    "") ;;
+    --deep) deep=1 ;;
+    *) echo "usage: suit doctor [--deep]" >&2; return 2 ;;
+  esac
   if [[ -t 1 && -z "${NO_COLOR:-}" ]]; then
     ok_m=$'\e[32mok\e[0m  '
     bad_m=$'\e[31mFAIL\e[0m'
@@ -12,20 +25,14 @@ suit_doctor() {
     ok_m="ok  "
     bad_m="FAIL"
   fi
-  ok() { printf '  %s %s\n' "$ok_m" "$1"; }
-  bad() {
-    printf '  %s %s\n' "$bad_m" "$1"
-    fail=1
-  }
-  warn() { printf '  warn %s\n' "$1"; } # does not fail the run
 
   echo "suit doctor"
 
   # Engine
   if command -v "$SUIT_ENGINE" >/dev/null 2>&1; then
-    ok "engine '$SUIT_ENGINE' found"
+    suit_ok "engine '$SUIT_ENGINE' found"
   else
-    bad "engine '$SUIT_ENGINE' not found (install it, or set SUIT_ENGINE in $SUIT_CONFIG/suit.env)"
+    suit_bad "engine '$SUIT_ENGINE' not found (install it, or set SUIT_ENGINE in $SUIT_CONFIG/suit.env)"
     echo
     echo "doctor: stopping early, no engine."
     return 1
@@ -35,17 +42,17 @@ suit_doctor() {
     suit_engine_env
     local rootless graph
     rootless="$(engine info --format '{{.Host.Security.Rootless}}' 2>/dev/null || true)"
-    [[ "$rootless" == true ]] && ok "podman is rootless" || bad "podman is not running rootless (got '${rootless:-unknown}')"
+    [[ "$rootless" == true ]] && suit_ok "podman is rootless" || suit_bad "podman is not running rootless (got '${rootless:-unknown}')"
 
     graph="$(engine info --format '{{.Store.GraphRoot}}' 2>/dev/null || true)"
     [[ "$graph" == "$SUIT_STORE" ]] &&
-      ok "image store is $SUIT_STORE" ||
-      bad "image store is '${graph:-unknown}', expected $SUIT_STORE"
+      suit_ok "image store is $SUIT_STORE" ||
+      suit_bad "image store is '${graph:-unknown}', expected $SUIT_STORE"
 
     if grep -q "^${USER:-$(id -un)}:" /etc/subuid 2>/dev/null && grep -q "^${USER:-$(id -un)}:" /etc/subgid 2>/dev/null; then
-      ok "subuid/subgid ranges present"
+      suit_ok "subuid/subgid ranges present"
     else
-      bad "no subuid/subgid entry for this user (see host/README.md)"
+      suit_bad "no subuid/subgid entry for this user (see host/README.md)"
     fi
   fi
 
@@ -53,7 +60,7 @@ suit_doctor() {
   suit_make_dirs
   local d
   for d in "$SUIT_DATA" "$SUIT_PROJECTS" "$SUIT_AGENTS" "$SUIT_GUARD"; do
-    [[ -d $d && -w $d ]] && ok "writable: $d" || bad "not writable: $d"
+    [[ -d $d && -w $d ]] && suit_ok "writable: $d" || suit_bad "not writable: $d"
   done
 
   ((deep)) && suit_doctor_deep
@@ -66,56 +73,57 @@ suit_doctor() {
   echo "doctor: all checks passed."
 }
 
-# Runs with the exact flags `suit run` uses (SUIT_HARDEN). Uses ok/bad/fail from suit_doctor.
+# Runs with the exact flags `suit run` uses (SUIT_HARDEN). Called by suit_doctor.
 suit_doctor_deep() {
   local img="$SUIT_IMAGE_PREFIX-base" tmp
   echo
   echo "container checks (image $img)"
 
   if ! engine image exists "$img" 2>/dev/null; then
-    bad "image $img not built (run: suit rebuild base)"
+    suit_bad "image $img not built (run: suit rebuild base)"
     return
   fi
 
   suit_harden_flags
   tmp="$(mktemp -d)"
+  SUIT_CLEANUP+=("$tmp")
   local run=(engine run --rm "${SUIT_HARDEN[@]}")
 
   # 1. Files written to a writable mount belong to you, not to a stray uid.
   if "${run[@]}" -v "$tmp:/workspace:rw" "$img" sh -c 'echo hi > /workspace/probe' 2>/dev/null &&
     [[ "$(stat -c %u "$tmp/probe" 2>/dev/null)" == "$(id -u)" ]]; then
-    ok "writable mount: files are owned by you (uid $(id -u))"
+    suit_ok "writable mount: files are owned by you (uid $(id -u))"
   else
-    bad "writable mount: write failed or file owner is not uid $(id -u)"
+    suit_bad "writable mount: write failed or file owner is not uid $(id -u)"
   fi
 
   # 2. A read-only mount really is read-only.
   if "${run[@]}" -v "$tmp:/workspace:ro" "$img" sh -c 'echo x > /workspace/ro-probe' >/dev/null 2>&1 ||
     [[ -e "$tmp/ro-probe" ]]; then
-    bad "read-only mount: the container was able to write"
+    suit_bad "read-only mount: the container was able to write"
   else
-    ok "read-only mount: writes are refused"
+    suit_ok "read-only mount: writes are refused"
   fi
 
   # 3. No capabilities, no privilege escalation.
   if "${run[@]}" "$img" sh -c 'grep -Eq "^CapEff:[[:space:]]+0+$" /proc/self/status && grep -Eq "^NoNewPrivs:[[:space:]]+1$" /proc/self/status' 2>/dev/null; then
-    ok "all capabilities dropped, no-new-privileges set"
+    suit_ok "all capabilities dropped, no-new-privileges set"
   else
-    bad "capabilities or no-new-privileges not as expected"
+    suit_bad "capabilities or no-new-privileges not as expected"
   fi
 
   # 4. Your home directory and engine sockets are not visible.
   if "${run[@]}" "$img" sh -c "test ! -e '/home/$(id -un)' && test ! -S /var/run/docker.sock && test ! -S /run/podman/podman.sock" 2>/dev/null; then
-    ok "host home and engine sockets are not visible"
+    suit_ok "host home and engine sockets are not visible"
   else
-    bad "host home or an engine socket is visible inside the container"
+    suit_bad "host home or an engine socket is visible inside the container"
   fi
 
   # 5. Home is a writable scratch tmpfs.
   if "${run[@]}" "$img" sh -c 'touch "$HOME/probe"' 2>/dev/null; then
-    ok "container home is writable scratch"
+    suit_ok "container home is writable scratch"
   else
-    bad "container home is not writable"
+    suit_bad "container home is not writable"
   fi
 
   # 6. Optional: a host service you rely on (a local model server, say) is reachable from a container.
@@ -124,11 +132,9 @@ suit_doctor_deep() {
     local code
     code="$("${run[@]}" "$img" curl -s -m 4 -o /dev/null -w '%{http_code}' "$SUIT_CHECK_URL" 2>/dev/null || true)"
     if [[ -z $code || $code == 000 ]]; then
-      warn "not reachable from a container: $SUIT_CHECK_URL"
+      suit_warn "not reachable from a container: $SUIT_CHECK_URL"
     else
-      ok "reachable from a container: $SUIT_CHECK_URL (HTTP $code)"
+      suit_ok "reachable from a container: $SUIT_CHECK_URL (HTTP $code)"
     fi
   fi
-
-  rm -rf "$tmp"
 }

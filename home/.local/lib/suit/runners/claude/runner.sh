@@ -10,6 +10,8 @@ runner_prepare() {
   local d="$SUIT_AGENTS/claude"
   mkdir -p "$d/config"
 
+  # suit mounts the instructions at CLAUDE.md inside this folder, so podman leaves an
+  # empty CLAUDE.md placeholder in $d/config on the host. That is expected.
   RUNNER_MOUNTS=(
     -v "$d/config:/home/node/.claude"
   )
