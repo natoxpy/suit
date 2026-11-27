@@ -31,6 +31,7 @@ suit_load_runner() {
   RUNNER_NAME="$name"
   RUNNER_DIR="$SUIT_LIB/runners/$name"
   RUNNER_HOSTS=()                # optional in runner.sh: hosts the agent needs in network mode 'model'
+  unset -f runner_model_args     # optional in runner.sh: turns -m/-e into agent flags
   # shellcheck disable=SC1090
   source "$f"
 }
@@ -55,11 +56,11 @@ suit_mount_refused() {
   fi
 }
 
-# suit run [-a agent] [-r|-w] [-x] [-n mode] [-R path] [-W path] [dir] [agent args...] [-- agent args...]
+# suit run [-a agent] [-m model] [-e effort] [-r|-w] [-x] [-n mode] [-R path] [-W path] [dir] [agent args...] [-- agent args...]
 # -x runs the arguments as a command in the container instead of starting the agent.
 # Defaults: opencode, read-only, current directory (or SUIT_DEFAULT_DIR).
 suit_run() {
-  local mode=ro exec=0 dir="" real why agent="$SUIT_RUNNER" net="$SUIT_NET" spec m p abs rel key run img hint rc=0
+  local mode=ro exec=0 dir="" real why agent="$SUIT_RUNNER" net="$SUIT_NET" model="" effort="" spec m p abs rel key run img hint rc=0
   local -a subs=() subnotes=() submounts=() args=() tty=() extra=() cmd=() caps=() netflags=() nethosts=()
   local -a SUIT_MOUNT_NOTES=() RUNNER_MOUNTS=()
 
@@ -71,6 +72,10 @@ suit_run() {
       -a|--agent)
         (( $# >= 2 )) || { echo "suit run: $1 needs a name" >&2; return 2; }
         agent="$2"; shift ;;
+      -m|--model|-e|--effort)
+        (( $# >= 2 )) || { echo "suit run: $1 needs a value" >&2; return 2; }
+        case "$1" in -m|--model) model="$2" ;; *) effort="$2" ;; esac
+        shift ;;
       -n|--net)
         (( $# >= 2 )) || { echo "suit run: $1 needs a mode (model, open, none)" >&2; return 2; }
         net="$2"; shift ;;
@@ -90,6 +95,11 @@ suit_run() {
     esac
     shift
   done
+
+  if [[ -n ${SUIT_HEADLESS:-} ]] && (( ! exec && ${#args[@]} == 0 )); then
+    echo "suit run: headless mode needs a task, e.g.: SUIT_HEADLESS=1 suit . \"summarize README.md\"" >&2
+    return 2
+  fi
 
   case "$net" in
     model|open) ;;
@@ -166,8 +176,15 @@ suit_run() {
   if (( exec )); then            # -x: run the given command instead of the agent (default: bash)
     if (( ${#args[@]} )); then cmd=("${args[@]}"); else cmd=(bash); fi
     args=()
-  elif [[ $net == none ]]; then
-    echo "suit run: note: with no network the agent cannot reach its model." >&2
+  else
+    [[ $net == none ]] && echo "suit run: note: with no network the agent cannot reach its model." >&2
+    if [[ -n $model || -n $effort ]]; then
+      declare -F runner_model_args >/dev/null || {
+        echo "suit run: agent '$RUNNER_NAME' does not support -m/-e" >&2; return 1; }
+      RUNNER_MODEL_ARGS=()
+      runner_model_args "${SUIT_HEADLESS:+headless}" "$model" "$effort" || return 1
+      cmd+=("${RUNNER_MODEL_ARGS[@]}")
+    fi
   fi
   [[ -n "${SUIT_NAME:-}" ]] && extra+=(--name "$SUIT_NAME")
 

@@ -7,6 +7,14 @@ RUNNER_INSTRUCTIONS=/home/node/.claude/CLAUDE.md
 # look for refused hosts in ~/.local/share/suit/logs/proxy.log. Log in once with -n open.
 RUNNER_HOSTS=(api.anthropic.com)
 
+# runner_model_args HEADLESS MODEL EFFORT   fills RUNNER_MODEL_ARGS for -m/-e (either may be empty).
+# HEADLESS is "headless" or empty. Claude takes both flags in both forms.
+runner_model_args() {
+  [[ -n $2 ]] && RUNNER_MODEL_ARGS+=(--model "$2")
+  [[ -n $3 ]] && RUNNER_MODEL_ARGS+=(--effort "$3")   # low, medium, high, xhigh, max
+  return 0
+}
+
 # Called before launch. $1 is a private per-run folder (removed afterwards).
 # Must fill RUNNER_MOUNTS.
 runner_prepare() {

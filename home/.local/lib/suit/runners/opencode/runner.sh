@@ -7,6 +7,22 @@ RUNNER_INSTRUCTIONS=/home/node/.config/opencode/AGENTS.md
 # Add others (a cloud provider, say) with SUIT_NET_ALLOW in suit.env.
 RUNNER_HOSTS=(host.containers.internal)
 
+# runner_model_args HEADLESS MODEL EFFORT   fills RUNNER_MODEL_ARGS for -m/-e (either may be empty).
+# HEADLESS is "headless" or empty. Only 'opencode run' has --model; the effort is the model's
+# variant: provider/model#variant (variant names come from your opencode.json).
+runner_model_args() {
+  local headless="$1" model="$2" effort="$3"
+  if [[ -z $headless ]]; then
+    echo "suit run: note: interactive opencode has no model flag; -m/-e are ignored. Pick a model with /models." >&2
+    return 0
+  fi
+  [[ -n $model ]] || { echo "suit run: opencode needs -m provider/model to use -e (it becomes model#effort)" >&2; return 1; }
+  [[ $model == */* ]] || {
+    echo "suit run: opencode models are written provider/model, e.g. local/$model. List them: suit -x -a opencode -- opencode models" >&2
+    return 1; }
+  RUNNER_MODEL_ARGS+=(--model "$model${effort:+#$effort}")
+}
+
 # Called before launch. $1 is a private per-run folder (removed afterwards).
 # Must fill RUNNER_MOUNTS. May write files into $1.
 runner_prepare() {

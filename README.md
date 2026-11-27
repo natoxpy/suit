@@ -3,8 +3,8 @@
 Compose capabilities (OpenSCAD, PDF tools, a headless browser, ...) into containers and hand them
 to AI agents, with the agent told exactly what it has.
 
-Status: `run`, `mix`, `list`, `remove`, `rebuild`, `doctor` and `help` work. `plan` and `dispatch`
-are not implemented yet.
+Status: `run`, `mix`, `list`, `remove`, `rebuild`, `doctor`, `help` and `plan ls` work.
+Approving and running plans, and `dispatch`, are not implemented yet.
 
 ## Layout
 - `home/` is a GNU Stow package that mirrors `$HOME` (code only).
