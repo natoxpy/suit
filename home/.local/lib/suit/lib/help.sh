@@ -19,7 +19,8 @@ ${C_B}Commands${C_R}
   ${C_C}mix${C_R}        build an image for a set of capabilities:  suit mix [-a agent] <capability>...
   ${C_C}list${C_R}       show agents, capabilities and built images
   ${C_C}remove${C_R}     delete a mix:  suit remove [-a agent] <capability>...
-  ${C_C}rebuild${C_R}    rebuild images:  suit rebuild [all|base|proxy|mixes|<agent>]   (default: all)
+  ${C_C}rebuild${C_R}    rebuild images:  suit rebuild [--fresh] [all|base|proxy|mixes|<agent>]
+             ${C_D}(default: all; --fresh skips the build cache so packages update)${C_R}
   ${C_C}plan${C_R}       plans:  suit plan [-C dir] [ls [all|<status>] | review <id> | approve <id>|all | run <id> | archive [days]]
   ${C_C}dispatch${C_R}   run queued and approved plans by themselves:  suit dispatch [dir...]
   ${C_C}doctor${C_R}     check that the setup is working and safe:  suit doctor [--deep]

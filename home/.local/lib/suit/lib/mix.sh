@@ -46,11 +46,10 @@ suit_mix() {
     done
   } > "$ctx/Dockerfile"
 
-  engine build --label "suit.base=$base_id" -t "$mixed" -f "$ctx/Dockerfile" "$ctx" || rc=$?
+  suit_build "$mixed" "$ctx" --label "suit.base=$base_id" || rc=$?
   if (( rc == 0 )); then
-    engine build --label "suit.base=$base_id" --build-arg "BASE=$mixed" \
-      -t "$SUIT_IMAGE_PREFIX-$agent-$key" \
-      -f "$SUIT_LIB/runners/$agent/Dockerfile" "$SUIT_LIB/runners/$agent" || rc=$?
+    suit_build "$SUIT_IMAGE_PREFIX-$agent-$key" "$SUIT_LIB/runners/$agent" \
+      --label "suit.base=$base_id" --build-arg "BASE=$mixed" || rc=$?
   fi
   return "$rc"
 }
@@ -110,12 +109,12 @@ suit_mix_images() {
   return 0
 }
 
-# suit_rebuild_mixes   rebuild every mix whose base has changed
+# suit_rebuild_mixes   rebuild every mix whose base has changed (with --fresh: every mix)
 suit_rebuild_mixes() {
   local repo rest agent key
   local -a caps=()
   while read -r repo <&3; do
-    suit_image_stale "$repo" || continue
+    if (( ! ${SUIT_FRESH:-0} )); then suit_image_stale "$repo" || continue; fi
     rest="${repo#"$SUIT_IMAGE_PREFIX"-}"
     agent="${rest%%-*}"
     key="${rest#*-}"
