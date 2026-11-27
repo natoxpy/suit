@@ -75,7 +75,7 @@ suit_doctor() {
 
 # Runs with the exact flags `suit run` uses (SUIT_HARDEN). Called by suit_doctor.
 suit_doctor_deep() {
-  local img="$SUIT_IMAGE_PREFIX-base" tmp
+  local img="$SUIT_IMAGE_PREFIX-base" tmp code
   echo
   echo "container checks (image $img)"
 
@@ -135,12 +135,99 @@ suit_doctor_deep() {
   # 6. Optional: a host service you rely on (a local model server, say) is reachable from a container.
   #    Any HTTP answer counts, even 401 or 403: it proves the network path works.
   if [[ -n "${SUIT_CHECK_URL:-}" ]]; then
-    local code
     code="$("${run[@]}" "$img" curl -s -m 4 -o /dev/null -w '%{http_code}' "$SUIT_CHECK_URL" 2>/dev/null || true)"
     if [[ -z $code || $code == 000 ]]; then
       suit_warn "not reachable from a container: $SUIT_CHECK_URL"
     else
       suit_ok "reachable from a container: $SUIT_CHECK_URL (HTTP $code)"
+    fi
+  fi
+
+  # 7. Network mode 'none' really has no network.
+  code="$("${run[@]}" --network=none "$img" curl -s -m 4 -o /dev/null -w '%{http_code}' https://example.com 2>/dev/null || true)"
+  if [[ -z $code || $code == 000 ]]; then
+    suit_ok "network mode 'none': no connection possible"
+  else
+    suit_bad "network mode 'none': a request got an answer (HTTP $code)"
+  fi
+
+  suit_doctor_net "$tmp"
+}
+
+# suit_doctor_curl IMAGE [curl args] URL   prints the HTTP status a model-mode container gets.
+# 403 = refused by the proxy, 000 = no connection. For https the proxy answers the tunnel
+# request (CONNECT), which curl reports separately as %{http_connect}, so that one wins if it is 403.
+suit_doctor_curl() {
+  local img="$1" out c h
+  shift
+  out="$(engine run --rm "${SUIT_HARDEN[@]}" "${SUIT_NET_FLAGS[@]}" "$img" \
+    curl -s -m 8 -o /dev/null -w '%{http_connect} %{http_code}' "$@" 2>/dev/null || true)"
+  read -r c h <<< "$out"
+  if [[ $c == 403 ]]; then echo 403; else echo "${h:-000}"; fi
+}
+
+# suit_doctor_net DIR   checks network mode 'model' with a test proxy that allows only
+# example.com (plus the host of SUIT_CHECK_URL, if set). DIR holds the allowed list.
+suit_doctor_net() {
+  local dir="$1" pimg="$SUIT_IMAGE_PREFIX-proxy" img="$SUIT_IMAGE_PREFIX-base" host="" code
+  local -a run=()
+  echo
+  echo "network mode 'model' (image $pimg)"
+
+  if ! engine image exists "$pimg" 2>/dev/null; then
+    suit_bad "image $pimg not built (run: suit rebuild proxy)"
+    return
+  fi
+
+  printf 'example.com\n' > "$dir/allowed-hosts"
+  if [[ -n "${SUIT_CHECK_URL:-}" ]]; then
+    host="${SUIT_CHECK_URL#*://}"   # drop the scheme:    http://h:8080/v1 -> h:8080/v1
+    host="${host%%[/:]*}"           # drop port and path: h:8080/v1 -> h
+    printf '%s\n' "$host" >> "$dir/allowed-hosts"
+  fi
+
+  if ! suit_net_proxy "$dir"; then
+    suit_bad "the proxy container did not start"
+    return
+  fi
+  run=(suit_doctor_curl "$img")
+
+  # a. An allowed host answers through the proxy.
+  code="$("${run[@]}" https://example.com 2>/dev/null || true)"
+  case "$code" in
+    403)   suit_bad "allowed host example.com was refused by the proxy (check FilterType in tinyproxy.conf)" ;;
+    000|"") suit_warn "no answer from example.com through the proxy (is the host online?)" ;;
+    *)     suit_ok "allowed host gets through the proxy (example.com, HTTP $code)" ;;
+  esac
+
+  # b. Any other host is refused. 403 is the proxy's refusal; 000 means no connection at all.
+  code="$("${run[@]}" https://example.org 2>/dev/null || true)"
+  case "$code" in
+    403|000|"") suit_ok "other hosts are refused (example.org)" ;;
+    *)          suit_bad "example.org got through the proxy (HTTP $code)" ;;
+  esac
+
+  # c. Going around the proxy goes nowhere, even to an allowed host.
+  code="$("${run[@]}" --noproxy '*' https://example.com 2>/dev/null || true)"
+  if [[ -z $code || $code == 000 ]]; then
+    suit_ok "no way around the proxy (direct connection fails)"
+  else
+    suit_bad "a direct connection got an answer without the proxy (HTTP $code)"
+  fi
+
+  # d. Your host service: reachable through the proxy, not directly.
+  if [[ -n $host ]]; then
+    code="$("${run[@]}" "$SUIT_CHECK_URL" 2>/dev/null || true)"
+    if [[ -z $code || $code == 000 || $code == 403 ]]; then
+      suit_warn "not reachable through the proxy: $SUIT_CHECK_URL (HTTP ${code:-000})"
+    else
+      suit_ok "reachable through the proxy: $SUIT_CHECK_URL (HTTP $code)"
+    fi
+    code="$("${run[@]}" --noproxy '*' "$SUIT_CHECK_URL" 2>/dev/null || true)"
+    if [[ -z $code || $code == 000 ]]; then
+      suit_ok "$host is not reachable directly"
+    else
+      suit_bad "$host answered without the proxy (HTTP $code)"
     fi
   fi
 }

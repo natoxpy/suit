@@ -25,7 +25,8 @@ suit_net_hosts() {
 }
 
 # suit_net_proxy RUN   starts this run's proxy, allowing the hosts in RUN/allowed-hosts.
-# Sets SUIT_PROXY to its address (http://IP:8888). The proxy is removed when suit exits.
+# Sets SUIT_PROXY to its address (http://IP:8888) and SUIT_NET_FLAGS to the flags a container
+# needs to use it. The proxy is removed when suit exits.
 # Needs SUIT_HARDEN (suit_harden_flags) to be filled first.
 suit_net_proxy() {
   local run="$1" name ip
@@ -44,4 +45,9 @@ suit_net_proxy() {
   ip="$(engine inspect --format "{{(index .NetworkSettings.Networks \"$SUIT_NET_INTERNAL\").IPAddress}}" "$name")"
   [[ -n $ip ]] || { echo "suit run: could not find the proxy's address" >&2; return 1; }
   SUIT_PROXY="http://$ip:8888"
+
+  # Both spellings: some tools read only the upper-case names, others (curl) only lower-case.
+  SUIT_NET_FLAGS=(--network "$SUIT_NET_INTERNAL"
+    -e "HTTP_PROXY=$SUIT_PROXY" -e "HTTPS_PROXY=$SUIT_PROXY" -e "NO_PROXY=localhost,127.0.0.1"
+    -e "http_proxy=$SUIT_PROXY" -e "https_proxy=$SUIT_PROXY" -e "no_proxy=localhost,127.0.0.1")
 }

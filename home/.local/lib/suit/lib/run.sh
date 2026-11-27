@@ -174,10 +174,7 @@ suit_run() {
   suit_harden_flags
   if [[ $net == model ]]; then
     suit_net_proxy "$run"
-    # Both spellings: some tools read only the upper-case names, others only the lower-case.
-    netflags=(--network "$SUIT_NET_INTERNAL"
-      -e "HTTP_PROXY=$SUIT_PROXY" -e "HTTPS_PROXY=$SUIT_PROXY" -e "NO_PROXY=localhost,127.0.0.1"
-      -e "http_proxy=$SUIT_PROXY" -e "https_proxy=$SUIT_PROXY" -e "no_proxy=localhost,127.0.0.1")
+    netflags=("${SUIT_NET_FLAGS[@]}")
   fi
   engine run "${tty[@]}" --rm "${extra[@]}" "${SUIT_HARDEN[@]}" "${netflags[@]}" \
     -e TERM=xterm-256color -e COLORTERM=truecolor -e LANG=C.UTF-8 \
