@@ -1,0 +1,2 @@
+- model: haiku (cheap, simple tasks), sonnet (most tasks), opus (hard tasks). Empty: Claude's default.
+- effort: low, medium, high, xhigh, max. Use low or medium unless the task is hard.

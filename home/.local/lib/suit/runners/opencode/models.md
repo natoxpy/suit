@@ -1,0 +1,3 @@
+- model: written provider/model. Empty: the model set in opencode.json.
+- effort: a variant name the model defines in opencode.json; needs model: to be set.
+- No list of models has been written yet (the user can add one in ~/.config/suit/runners/opencode/models.md). Leave model: empty.

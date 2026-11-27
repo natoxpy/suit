@@ -2,7 +2,8 @@
 # (mounted at the runner's RUNNER_INSTRUCTIONS path: AGENTS.md, CLAUDE.md, ...).
 
 # suit_instructions <ro|rw> [rel|STATE ...]
-# Reads SUIT_MOUNT_NOTES (array), caps (array), net, nethosts (array) and RUNNER_DIR from the caller. Prints to stdout.
+# Reads SUIT_MOUNT_NOTES (array), caps (array), net, nethosts (array), with_models (0/1) and
+# RUNNER_DIR from the caller. Prints to stdout.
 suit_instructions() {
   local mode="$1" n base
   shift
@@ -52,8 +53,28 @@ suit_instructions() {
     done
   fi
 
+  if (( ${with_models:-0} )); then suit_models_notes; fi
+
   if [[ -f "$RUNNER_DIR/notes.md" ]]; then
     printf '\n'
     cat "$RUNNER_DIR/notes.md"
   fi
+}
+
+# suit_models_notes   prints, for every agent, which models and efforts plans may ask for.
+# Your ~/.config/suit/runners/<agent>/models.md wins over the shipped one.
+suit_models_notes() {
+  local r f mark
+  printf '\n# Agents and models for plans\n'
+  printf 'A plan may set agent:, model: and effort:. Leave them empty for the defaults, and pick the cheapest choice that can do the task.\n'
+  for r in $(suit_runners); do
+    f="$SUIT_CONFIG/runners/$r/models.md"
+    [[ -f $f ]] || f="$SUIT_LIB/runners/$r/models.md"
+    [[ -f $f ]] || continue
+    mark=""
+    if [[ $r == "$SUIT_RUNNER" ]]; then mark=" (default agent)"; fi
+    printf '\n## %s%s\n' "$r" "$mark"
+    cat "$f"
+  done
+  return 0
 }

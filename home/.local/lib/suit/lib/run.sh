@@ -63,6 +63,7 @@ suit_run() {
   local mode=ro exec=0 dir="" real why agent="$SUIT_RUNNER" net="$SUIT_NET" model="" effort="" spec m p abs rel key run img hint rc=0
   local -a subs=() subnotes=() submounts=() args=() tty=() extra=() cmd=() caps=() netflags=() nethosts=()
   local -a SUIT_MOUNT_NOTES=() RUNNER_MOUNTS=()
+  local with_models=0      # 1 adds the agents' models.md to the instructions (for sessions with /plans, step 5c)
 
   while (( $# )); do
     case "$1" in

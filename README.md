@@ -25,3 +25,9 @@ Remove with `./install.sh --uninstall`. See `host/README.md` for one-time host s
 To use your own model server, copy
 `home/.local/lib/suit/runners/opencode/opencode.json.example` to
 `~/.config/suit/runners/opencode/opencode.json` and edit it. Without it, a minimal default is used.
+
+## Models for plans
+Agents that write plans are told which models they may pick from each agent's `models.md`.
+Write your own in `~/.config/suit/runners/<agent>/models.md` (it replaces the shipped one), e.g.
+
+    - local/qwen3.8: default for most tasks. Variants: high (slow, careful).
