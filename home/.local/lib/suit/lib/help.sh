@@ -32,6 +32,7 @@ ${C_B}Commands${C_R}
   ${C_C}plan${C_R}       plans:  suit plan [-C dir] [ls [all|<status>] | review <id> | approve <id>|all | run <id> | stop <id> | log <id> [--full] | archive [days]]
   ${C_C}dispatch${C_R}   run queued and approved plans by themselves:  suit dispatch [dir...]
              suit dispatch status | stop [--now] | start | pause | resume   ${C_D}(start: the systemd user service)${C_R}
+             suit dispatch release <agent>[/<provider>] [--requeue]   ${C_D}(end a hold: usage limit, failures in a row)${C_R}
   ${C_C}doctor${C_R}     check that the setup is working and safe:  suit doctor [--deep]
   ${C_C}help${C_R}       this text
 

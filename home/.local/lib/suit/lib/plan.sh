@@ -274,6 +274,17 @@ suit_plan_model_allowed() {
   return 1
 }
 
+# suit_plan_requeue FILE   puts a plan back in line: approved if it needs an approval and its
+# approval still holds (the file is unchanged), else queued
+suit_plan_requeue() {
+  suit_plan_read "$1"
+  if suit_plan_needs_approval && suit_plan_approved "$(dirname "$1")" "$1"; then
+    suit_plan_set_status "$1" approved
+  else
+    suit_plan_set_status "$1" queued
+  fi
+}
+
 # suit_plan_dep_status PLANS ID   prints the status of plan ID, looking in plans/archive/ too
 # (only done plans are archived). Prints nothing if there is no such plan.
 suit_plan_dep_status() {
@@ -289,10 +300,11 @@ suit_plan_dep_status() {
 }
 
 # suit_plan_wait_reason PLANS FILE   prints why the plan cannot start now (nothing if it can):
-# its status, a missing approval, or dependencies not done. An approved plan that changed
-# since is reset to draft. Used by suit plan run and by the dispatcher.
+# its status, a missing approval, dependencies not done, or a hold on its agent (hold.sh).
+# An approved plan that changed since is reset to draft. Used by suit plan run and by the
+# dispatcher.
 suit_plan_wait_reason() {
-  local plans="$1" f="$2" id dep st deps
+  local plans="$1" f="$2" id dep st deps agent model
   id="${f##*/}"
   id="${id%.md}"
   suit_plan_read "$f"
@@ -319,7 +331,8 @@ suit_plan_wait_reason() {
       return 0
       ;;
   esac
-  deps="$PLAN_depends_on"
+  # Keep what we need: suit_plan_dep_status reads the other plans' headers over PLAN_*.
+  deps="$PLAN_depends_on" agent="${PLAN_agent:-$SUIT_RUNNER}" model="$PLAN_model"
   for dep in ${deps//[\[\],]/ }; do
     st="$(suit_plan_dep_status "$plans" "$dep")"
     if [[ $st != "done" ]]; then
@@ -327,7 +340,7 @@ suit_plan_wait_reason() {
       return 0
     fi
   done
-  return 0
+  suit_hold_reason "$agent" "$model"
 }
 
 # suit_plan_container ID   prints the name of the container a plan run uses
@@ -407,6 +420,7 @@ suit_plan_block() {
 # the plan's Results and status; if it stops without doing so, the plan is marked failed.
 suit_plan_run() {
   local root="$1" plans="$2" f id why problems st proj real agent cap logs log lockfd rc=0 flag=-r
+  local model off usage limit ltype reset holdkey outcome holdplan last line _
   local -a caps=() runargs=()
   f="$(suit_plan_resolve "$plans" "${3:-}")" || return 1
   id="${f##*/}"
@@ -503,19 +517,68 @@ suit_plan_run() {
   local SUIT_NAME
   # shellcheck disable=SC2034  # read by suit_run too
   SUIT_NAME="$(suit_plan_container "$id")"
+  model="$PLAN_model" # the agent may edit the header; holds go by what was run
+  off="$(stat -c %s -- "$log")" # this run's events start here; earlier runs are above
   suit_run "${runargs[@]}" </dev/null >>"$log" 2>&1 || rc=$?
+
+  # Was the agent refused by a usage limit? Its runner reads this run's part of the log
+  # (runner_usage, optional) and prints "rejected <limit type> <reset epoch>" lines.
+  usage="$(
+    suit_load_runner "$agent" >/dev/null 2>&1 || exit 0
+    declare -F runner_usage >/dev/null || exit 0
+    tail -c "+$((off + 1))" -- "$log" | runner_usage
+  )" || usage=""
+  limit="$(grep -m 1 '^rejected ' <<<"$usage" || true)"
+  read -r _ ltype reset <<<"$limit" || true
+  holdkey="$(suit_hold_key "$agent" "$model")"
 
   st=""
   if suit_plan_file_ok "$f"; then
     suit_plan_read "$f"
     st="$PLAN_status"
   fi
+  outcome=ok holdplan=""
   if [[ $st == in-progress ]]; then
-    suit_plan_set_status "$f" failed
-    st="failed (the agent did not set a status)"
-    if [[ -e $logs/$id.stop ]]; then st="failed (stopped by user)"; fi
+    if [[ -e $logs/$id.stop ]]; then
+      suit_plan_set_status "$f" failed
+      st="failed (stopped by user)"
+      outcome="" # says nothing about the agent
+    elif [[ -n $limit ]]; then
+      # Cut off by a usage limit. A read-only plan can simply run again after the reset; a
+      # writable one may have left half-done changes, so you decide (release --requeue).
+      outcome=limit
+      if [[ ${PLAN_mode:-ro} == rw ]]; then
+        suit_plan_set_status "$f" failed
+        st="failed (usage limit; it may have left half-done changes: check, then suit dispatch release $holdkey --requeue)"
+        holdplan="$f"
+      elif (($(grep -c 'usage limit: back in line' "$log" || true) >= 2)); then
+        suit_plan_set_status "$f" failed
+        st="failed (usage limit a third time)"
+        holdplan="$f"
+      else
+        suit_plan_requeue "$f"
+        suit_plan_read "$f"
+        st="$PLAN_status (usage limit: back in line)"
+      fi
+    else
+      outcome=nostatus
+      suit_plan_set_status "$f" failed
+      st="failed (the agent did not set a status)"
+      # Unknown why: keep the agent's last event in sight (a limit or error suit does not know yet).
+      last="$(tail -c "+$((off + 1))" -- "$log" | grep '^{' | tail -n 1 | cut -c 1-400 || true)"
+      if [[ -n $last ]]; then echo "$(date '+%F %T') $id: the agent's last event: $last" | tee -a "$log"; fi
+    fi
+  elif [[ -n $limit ]]; then
+    outcome=limit # it finished, but the next plan would be refused
   fi
   rm -f -- "$logs/$id.stop"
+  if [[ -n $outcome ]]; then
+    # A limit hold lists only the plans that became failed; a failure counts this plan.
+    [[ $outcome == limit ]] || holdplan="$f"
+    while IFS= read -r line; do
+      echo "$(date '+%F %T') $id: $line" | tee -a "$log"
+    done < <(suit_hold_after_run "$holdkey" "$outcome" "$holdplan" "$ltype" "$reset")
+  fi
   echo "$(date '+%F %T') $id: finished, exit $rc, status ${st:-unknown}" | tee -a "$log"
   return "$rc"
 }

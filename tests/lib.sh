@@ -42,7 +42,7 @@ run() {
 # load_suit   sources suit's libraries into this shell, to test single functions
 load_suit() {
   local f
-  for f in paths util help instructions capabilities mix state net run rebuild doctor plan dispatch; do
+  for f in paths util help instructions capabilities mix state net run rebuild doctor plan dispatch hold; do
     # shellcheck source=/dev/null
     source "$SUIT_LIB/lib/$f.sh"
   done

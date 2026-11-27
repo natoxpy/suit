@@ -135,10 +135,23 @@ by default, in dependency order. It never starts by itself.
     suit dispatch status            # running plans, plans waiting for you, limits
     suit dispatch pause | resume    # keep running but start nothing new
     suit dispatch stop [--now]      # let running plans finish (--now: stop them too)
+    suit dispatch release claude [--requeue]   # end a hold now (--requeue: retry the plans it failed)
 
 Limits in `suit.env`, reread while it runs: `SUIT_DISPATCH_MAX` (plans at once, 1),
 `SUIT_DISPATCH_DAILY` (starts per day, 250), `SUIT_DISPATCH_INTERVAL` (seconds, 10). Only one
 writable plan runs per project at a time.
+
+**Holds.** An agent that cannot work is held: its plans wait, other agents keep running.
+- claude refused by a usage limit: held until the limit resets. The cut-off plan goes back in
+  line if it is read-only (failed after a third time); a writable one becomes failed, since it
+  may have left half-done changes: check them, then `suit dispatch release claude --requeue`.
+- Plans ending without a status `SUIT_FAIL_HOLD_AFTER` times in a row (3; out of credits, model
+  server down): that agent is held `SUIT_FAIL_HOLD_MINUTES` (30). For models written
+  `provider/model` only that provider is held, so a local model keeps running while a paid one
+  is out of credits. When the hold ends, the next plan is the test: if it fails too, the hold
+  comes back twice as long, up to 8 hours.
+`suit dispatch status` lists holds and the plans they failed; a plan run by hand while its agent
+is held waits too.
 
 ## Files
 

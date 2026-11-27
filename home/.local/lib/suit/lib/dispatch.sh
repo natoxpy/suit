@@ -4,6 +4,7 @@
 #   suit dispatch stop [--now] drain and exit (--now: also stop the running plans)
 #   suit dispatch start        start the systemd user service
 #   suit dispatch pause|resume keep running, but start nothing new / start again
+#   suit dispatch release <key> [--requeue]   end a hold on an agent now (hold.sh)
 # Each plan runs as its own `suit plan run`, so it gets its own cleanup and log.
 # Settings (suit.env): SUIT_DISPATCH_MAX       plans at once, all projects together
 #                      SUIT_DISPATCH_DAILY     plan starts per day, all projects together
@@ -90,6 +91,10 @@ suit_dispatch() {
     resume)
       shift
       suit_dispatch_resume "$@"
+      ;;
+    release)
+      shift
+      suit_hold_release "$@"
       ;;
     *) suit_dispatch_loop "$@" ;; # a folder named like a command: give it as ./status
   esac
@@ -276,6 +281,7 @@ suit_dispatch_loop() {
 # that are running or waiting. Changes nothing (unlike a dispatcher pass, it resets no plan).
 suit_dispatch_status() {
   local root key plans f id name st line t now used=0 queued=0 failed=0 blocked=0
+  local hkey hst huntil hreason hplans
   local max daily every
   local -A info=()
   local -a running=() approval=()
@@ -302,6 +308,17 @@ suit_dispatch_status() {
   if [[ -e $SUIT_GUARD/dispatch/paused ]]; then
     echo "paused:     for $(suit_dispatch_ago $((now - $(stat -c %Y "$SUIT_GUARD/dispatch/paused")))): nothing new starts (suit dispatch resume)"
   fi
+  # Holds: agents whose plans wait (usage limit, failures in a row). See hold.sh.
+  while IFS='|' read -r hkey hst huntil hreason hplans; do
+    if [[ $hst == held ]]; then
+      echo "held:       $hkey until $(suit_hold_time "$huntil") ($hreason): suit dispatch release $hkey"
+    else
+      echo "held:       $hkey: hold over; its next plan shows whether it works again ($hreason)"
+    fi
+    if [[ -n $hplans ]]; then
+      echo "            failed because of it: $(for f in $hplans; do printf '%s ' "$(basename "$f" .md)"; done)(--requeue sets them back)"
+    fi
+  done < <(suit_hold_list)
 
   while read -r root; do
     [[ -d $root ]] || continue

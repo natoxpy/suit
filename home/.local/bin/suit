@@ -33,6 +33,8 @@ source "$SUIT_LIB/lib/doctor.sh"
 source "$SUIT_LIB/lib/plan.sh"
 # shellcheck source=home/.local/lib/suit/lib/dispatch.sh
 source "$SUIT_LIB/lib/dispatch.sh"
+# shellcheck source=home/.local/lib/suit/lib/hold.sh
+source "$SUIT_LIB/lib/hold.sh"
 
 # Delete temp folders on every exit: normal end, an error under set -e, or Ctrl-C.
 trap suit_cleanup EXIT

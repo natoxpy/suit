@@ -36,6 +36,7 @@ suit_load_runner() {
   # shellcheck disable=SC2034
   RUNNER_HOSTS=()            # optional in runner.sh: hosts the agent needs in network mode 'model'
   unset -f runner_model_args # optional in runner.sh: turns -m/-e into agent flags
+  unset -f runner_usage      # optional in runner.sh: reads a plan log for usage limits (hold.sh)
   RUNNER_PLAN_FLAGS=()
   RUNNER_CREDENTIALS=() # optional in runner.sh: login files, relative to $SUIT_AGENTS/<runner>       # optional in runner.sh: extra flags for plan runs (no prompts)
   # shellcheck disable=SC1090

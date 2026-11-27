@@ -34,6 +34,44 @@ runner_model_args() {
   return 0
 }
 
+# runner_usage < LOG   reads a plan run's log and prints "rejected <limit type> <reset epoch>"
+# for each usage limit that refused the agent (see hold.sh). Claude logs a rate_limit_event
+# line like this one (one line, shortened here):
+#   {"type":"rate_limit_event","rate_limit_info":{"status":"allowed","resetsAt":1795771200,
+#    "rateLimitType":"five_hour","unifiedWindows":{"five_hour":{"utilization":0.63,
+#    "resetsAt":1795771200,"status":"allowed"},"seven_day":{...}}}}
+# Refused means its status is "rejected", or a window is used up (utilization 1 or more).
+# Plain bash, no jq: jq is optional on the host.
+runner_usage() {
+  local line uw='"unifiedWindows":{' cc='}}' top wins name body reset
+  while IFS= read -r line; do
+    [[ $line == *'"type":"rate_limit_event"'* ]] || continue
+    # Split off the windows: they hold "status" and "resetsAt" keys of their own.
+    top="$line" wins=""
+    if [[ $line == *"$uw"* ]]; then
+      wins="${line#*"$uw"}" # what follows "unifiedWindows":{
+      top="${line%%"$uw"*}${wins#*"$cc"}"
+      wins="${wins%%"$cc"*}}" # up to the end of the last window (windows hold no objects)
+    fi
+    if [[ $top =~ \"status\":\"rejected\" ]]; then
+      name="" reset=""
+      [[ $top =~ \"rateLimitType\":\"([a-z_]+)\" ]] && name="${BASH_REMATCH[1]}"
+      [[ $top =~ \"resetsAt\":([0-9]+) ]] && reset="${BASH_REMATCH[1]}"
+      echo "rejected ${name:-unknown} $reset"
+    fi
+    # Each window: "name":{...}. A used-up one counts as refused too.
+    while [[ $wins =~ \"([a-z_]+)\":\{([^{}]*)\} ]]; do
+      wins="${wins#*"${BASH_REMATCH[0]}"}"
+      name="${BASH_REMATCH[1]}" body="${BASH_REMATCH[2]}"
+      [[ $body =~ \"utilization\":([0-9]+) ]] && ((BASH_REMATCH[1] >= 1)) || continue
+      reset=""
+      [[ $body =~ \"resetsAt\":([0-9]+) ]] && reset="${BASH_REMATCH[1]}"
+      echo "rejected $name $reset"
+    done
+  done
+  return 0
+}
+
 # Called before launch. $1 is a private per-run folder (removed afterwards).
 # Adds to RUNNER_MOUNTS; state folders go through suit_state_mount (overlays in plan runs).
 runner_prepare() {

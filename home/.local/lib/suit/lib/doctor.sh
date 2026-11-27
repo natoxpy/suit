@@ -259,7 +259,7 @@ suit_doctor_net() {
 
 # suit_doctor_plans   host checks for plans and the dispatcher (no containers)
 suit_doctor_plans() {
-  local t perm rf root key plans f id n_bad=0 n_stuck=0 n_link=0 n_orph=0 a now
+  local t perm rf root key plans f id n_bad=0 n_stuck=0 n_link=0 n_orph=0 a now hkey hst huntil hreason _
   local -a gone=() moved=() orphans=()
   local -A info=()
   echo
@@ -352,6 +352,17 @@ suit_doctor_plans() {
     suit_ok "dispatcher not running (start: suit dispatch start)"
   fi
   if [[ -e $SUIT_GUARD/dispatch/paused ]]; then suit_warn "dispatcher is paused (suit dispatch resume)"; fi
+  # Holds (hold.sh): one note each; a file without a usable until= is never held, so say so.
+  while IFS='|' read -r hkey hst huntil hreason _; do
+    if [[ ! $huntil =~ ^[0-9]+$ ]]; then
+      suit_warn "hold file for $hkey is damaged (no until=); delete it: suit dispatch release $hkey"
+    elif [[ $hst == held ]]; then
+      suit_warn "$hkey is held until $(suit_hold_time "$huntil") ($hreason): suit dispatch release $hkey"
+    fi
+  done < <(suit_hold_list)
+  if ! [[ $SUIT_FAIL_HOLD_AFTER =~ ^[0-9]+$ && $SUIT_FAIL_HOLD_MINUTES =~ ^[1-9][0-9]*$ ]]; then
+    suit_warn "suit.env: SUIT_FAIL_HOLD_AFTER and SUIT_FAIL_HOLD_MINUTES must be whole numbers (using 3 and 30)"
+  fi
   if command -v systemctl >/dev/null 2>&1 && systemctl --user cat suit-dispatch >/dev/null 2>&1; then
     suit_ok "service suit-dispatch: $(systemctl --user is-enabled suit-dispatch 2>/dev/null || true), $(systemctl --user is-active suit-dispatch 2>/dev/null || true)"
   else
