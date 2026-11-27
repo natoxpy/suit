@@ -34,11 +34,31 @@ suit_load_runner() {
   source "$f"
 }
 
+# suit_mount_refused DIR   prints why DIR must not be mounted, or nothing if it is fine.
+# DIR must already be resolved with realpath.
+suit_mount_refused() {
+  local dir="$1" home p
+  home="$(realpath -m -- "$HOME")"
+  if [[ $dir == / ]]; then
+    echo "it is the root folder"
+  elif [[ $dir == "$home" || $home == "$dir"/* ]]; then
+    echo "it is your home folder or contains it"
+  else
+    for p in "$SUIT_CONFIG" "$SUIT_DATA"; do
+      p="$(realpath -m -- "$p")"
+      if [[ $dir == "$p" || $dir == "$p"/* || $p == "$dir"/* ]]; then
+        echo "it holds suit's own settings or data ($p)"
+        return 0
+      fi
+    done
+  fi
+}
+
 # suit run [-a agent] [-r|-w] [-x] [-R path] [-W path] [dir] [agent args...] [-- agent args...]
 # -x runs the arguments as a command in the container instead of starting the agent.
 # Defaults: opencode, read-only, current directory (or SUIT_DEFAULT_DIR).
 suit_run() {
-  local mode=ro exec=0 dir="" real agent="$SUIT_RUNNER" spec m p abs rel key run img hint rc=0
+  local mode=ro exec=0 dir="" real why agent="$SUIT_RUNNER" spec m p abs rel key run img hint rc=0
   local -a subs=() subnotes=() submounts=() args=() tty=() extra=() cmd=() caps=()
   local -a SUIT_MOUNT_NOTES=() RUNNER_MOUNTS=()
 
@@ -72,9 +92,8 @@ suit_run() {
     echo "suit run: '$dir' does not exist" >&2; return 1; }
   [[ -d $real ]] || { echo "suit run: '$dir' is not a directory" >&2; return 1; }
   dir="$real"
-  if [[ $dir == / || $dir == "$HOME" ]]; then
-    echo "suit run: refusing to mount '$dir' (too broad). Use a project folder." >&2; return 1
-  fi
+  why="$(suit_mount_refused "$dir")"
+  [[ -z $why ]] || { echo "suit run: refusing to mount '$dir': $why. Use a project folder." >&2; return 1; }
 
   for spec in "${subs[@]}"; do
     m="${spec%%:*}"; p="${spec#*:}"

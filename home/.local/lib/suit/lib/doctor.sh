@@ -112,8 +112,14 @@ suit_doctor_deep() {
     suit_bad "capabilities or no-new-privileges not as expected"
   fi
 
-  # 4. Your home directory and engine sockets are not visible.
-  if "${run[@]}" "$img" sh -c "test ! -e '/home/$(id -un)' && test ! -S /var/run/docker.sock && test ! -S /run/podman/podman.sock" 2>/dev/null; then
+  # 4. Nothing from your host leaks in: not your home, not the engine's socket, no socket at all.
+  #    Host values arrive as $1 and $2 (sh -c 'script' NAME ARG...), so no quoting can break.
+  if "${run[@]}" "$img" sh -c '
+      test ! -e "$1" &&
+      test ! -S "/run/user/$2/podman/podman.sock" && test ! -S "/run/user/$2/docker.sock" &&
+      test ! -S /run/podman/podman.sock && test ! -S /var/run/docker.sock &&
+      test -z "$(find / \( -path /proc -o -path /sys \) -prune -o -type s -print 2>/dev/null | head -n 1)"
+    ' sh "$HOME" "$(id -u)" 2>/dev/null; then
     suit_ok "host home and engine sockets are not visible"
   else
     suit_bad "host home or an engine socket is visible inside the container"
