@@ -2,7 +2,7 @@
 FROM docker.io/library/archlinux:latest
 
 RUN pacman -Syu --noconfirm \
-      git ripgrep python curl ca-certificates unzip \
+      git ripgrep python curl ca-certificates unzip jq \
  && pacman -Scc --noconfirm
 
 # Fixed non-root user. At run time suit overrides the uid to match yours (--userns=keep-id).
