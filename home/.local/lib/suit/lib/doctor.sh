@@ -261,7 +261,7 @@ suit_doctor_net() {
 suit_doctor_plans() {
   local t perm rf root key plans f id n_bad=0 n_stuck=0 n_link=0 n_orph=0 a now hkey hst huntil hreason _
   local -a gone=() moved=() orphans=()
-  local -A info=()
+  local -A info=() seen=()
   echo
   echo "plans and dispatcher"
   now="$(date +%s)"
@@ -363,6 +363,12 @@ suit_doctor_plans() {
   if ! [[ $SUIT_FAIL_HOLD_AFTER =~ ^[0-9]+$ && $SUIT_FAIL_HOLD_MINUTES =~ ^[1-9][0-9]*$ ]]; then
     suit_warn "suit.env: SUIT_FAIL_HOLD_AFTER and SUIT_FAIL_HOLD_MINUTES must be whole numbers (using 3 and 30)"
   fi
+  while read -r t; do # SUIT_LIMIT_PAUSE_AT, or each agent's own; a bad global one is said once
+    a="$(suit_hold_pause_at "$t" 2>&1 >/dev/null)" # 2>&1 >/dev/null: keep only the warning
+    [[ -n $a && -z ${seen[$a]:-} ]] || continue
+    seen[$a]=1
+    suit_warn "suit.env: ${a#suit: }"
+  done < <(suit_runners)
   if command -v systemctl >/dev/null 2>&1 && systemctl --user cat suit-dispatch >/dev/null 2>&1; then
     suit_ok "service suit-dispatch: $(systemctl --user is-enabled suit-dispatch 2>/dev/null || true), $(systemctl --user is-active suit-dispatch 2>/dev/null || true)"
   else

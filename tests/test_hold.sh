@@ -33,7 +33,10 @@ test_claude_runner_finds_refusals_in_its_log() {
 {"type":"rate_limit_event","rate_limit_info":{"status":"allowed","unifiedWindows":{"five_hour":{"utilization":0.5,"resetsAt":1},"seven_day":{"utilization":1.0,"resetsAt":333}}}}
 EOF
 )"
-  assert_eq "rejected five_hour 222"$'\n'"rejected seven_day 333" "$out" "refusals (overageStatus, other events and windows below 1 are not)"
+  assert_eq "rejected five_hour 222"$'\n'"rejected seven_day 333" "$(grep '^rejected' <<<"$out")" \
+    "refusals (overageStatus, other events and windows below 1 are not)"
+  assert_eq "window five_hour 0.63 1"$'\n'"window five_hour 0.5 1"$'\n'"window seven_day 1.0 333" \
+    "$(grep '^window' <<<"$out")" "windows"
 }
 
 # ---------------------------------------------------------------- usage limits
@@ -212,4 +215,115 @@ test_status_shows_holds_and_release_requeues() {
   assert_contains "$OUT" "opencode is not held"
   run suit dispatch release
   assert_rc 2
+}
+
+# ---------------------------------------------------------------- holding before the wall
+
+# windows_file FILE NAME UTIL RESET [NAME UTIL RESET]   writes a claude event file with those windows
+windows_file() {
+  local f="$1" w=""
+  shift
+  while (($# >= 3)); do
+    w="${w:+$w,}\"$1\":{\"utilization\":$2,\"resetsAt\":$3,\"status\":\"allowed\"}"
+    shift 3
+  done
+  printf '{"type":"rate_limit_event","rate_limit_info":{"status":"allowed","unifiedWindows":{%s}}}\n' "$w" >"$f"
+}
+
+# near_run ID [EVENTS]   runs claude plan ID (it ends done) with these events (default: 92%)
+near_run() { run env FAKE_EVENTS="${2:-$FIX/claude-near-limit-plan.jsonl}" "$SUIT" plan -C "$P" run "$1"; }
+
+test_utilization_becomes_whole_percents() {
+  load_suit
+  assert_eq 63 "$(suit_hold_percent 0.63)" "0.63"
+  assert_eq 92 "$(suit_hold_percent 0.925)" "0.925"
+  assert_eq 8 "$(suit_hold_percent 0.08)" "0.08 (not octal)"
+  assert_eq 100 "$(suit_hold_percent 1)" "1"
+  assert_eq 100 "$(suit_hold_percent 1.0)" "1.0"
+  suit_hold_percent abc >/dev/null && fail "abc should not be a number"
+  suit_hold_percent .5 >/dev/null && fail ".5 should not be a number"
+  return 0
+}
+
+test_window_at_92_percent_holds_claude_until_it_resets() {
+  setup_project
+  mkplan "$PL" a agent=claude
+  near_run a
+  assert_rc 0
+  assert_contains "$OUT" "status done" "the plan itself ends normally"
+  assert_contains "$OUT" "claude is held until"
+  assert_contains "$OUT" "five_hour at 92% (SUIT_LIMIT_PAUSE_AT: 90%)" "the last report counts (85% came first)"
+  assert_file_has "$H/claude" "kind=near-limit"
+  assert_file_has "$H/claude" "until=4102444800"
+  mkplan "$PL" b agent=claude
+  run suit plan -C "$P" run b
+  assert_rc 1
+  assert_contains "$OUT" "five_hour at 92%, pause at 90%"
+}
+
+test_below_the_threshold_nothing_is_held_and_status_shows_usage() {
+  setup_project
+  mkplan "$PL" a agent=claude
+  windows_file "$T/ev" five_hour 0.63 4102444800 seven_day 0.26 4103049600
+  near_run a "$T/ev"
+  [[ ! -e $H/claude ]] || fail "63% must not hold claude"
+  run suit dispatch status
+  assert_contains "$OUT" "usage:      claude  five_hour 63% (resets"
+  assert_contains "$OUT" "seven_day 26% (resets"
+  assert_contains "$OUT" "[after plan a, "
+}
+
+test_both_windows_over_hold_until_the_later_reset() {
+  setup_project
+  mkplan "$PL" a agent=claude
+  windows_file "$T/ev" five_hour 0.95 4102444800 seven_day 0.91 4103049600
+  near_run a "$T/ev"
+  assert_file_has "$H/claude" "until=4103049600"
+  assert_file_has "$H/claude" "five_hour at 95%, seven_day at 91%"
+}
+
+test_a_window_that_already_reset_holds_nothing() {
+  setup_project
+  mkplan "$PL" a agent=claude
+  windows_file "$T/ev" five_hour 0.95 1
+  near_run a "$T/ev"
+  [[ ! -e $H/claude ]] || fail "a window whose reset is past must not hold"
+  run suit dispatch status
+  assert_contains "$OUT" "five_hour 95% (reset since)"
+}
+
+test_per_agent_threshold_wins_and_1_turns_it_off() {
+  setup_project
+  echo "SUIT_LIMIT_PAUSE_AT=0.5" >>"$XDG_CONFIG_HOME/suit/suit.env"
+  echo "SUIT_LIMIT_PAUSE_AT_claude=0.95" >>"$XDG_CONFIG_HOME/suit/suit.env"
+  mkplan "$PL" a agent=claude
+  near_run a
+  [[ ! -e $H/claude ]] || fail "92% is below claude's own 95%"
+  echo "SUIT_LIMIT_PAUSE_AT_claude=1" >>"$XDG_CONFIG_HOME/suit/suit.env"
+  windows_file "$T/ev" five_hour 0.99 4102444800
+  mkplan "$PL" b agent=claude
+  near_run b "$T/ev"
+  [[ ! -e $H/claude ]] || fail "1 = hold only when refused"
+}
+
+test_bad_threshold_falls_back_to_90_percent_with_a_warning() {
+  setup_project
+  echo "SUIT_LIMIT_PAUSE_AT=lots" >>"$XDG_CONFIG_HOME/suit/suit.env"
+  mkplan "$PL" a agent=claude
+  near_run a
+  assert_contains "$OUT" "SUIT_LIMIT_PAUSE_AT must be a number above 0 and at most 1"
+  assert_file_has "$(dirname "$PL")/logs/a.log" "SUIT_LIMIT_PAUSE_AT must be"
+  assert_file_has "$H/claude" "kind=near-limit"
+  run suit doctor
+  assert_contains "$OUT" "warn suit.env: SUIT_LIMIT_PAUSE_AT must be"
+}
+
+test_a_refusal_is_not_turned_into_a_near_limit_hold() {
+  setup_project
+  mkplan "$PL" a agent=claude
+  limit_run a
+  assert_file_has "$H/claude" "kind=limit"
+  assert_not_contains "$OUT" "SUIT_LIMIT_PAUSE_AT"
+  run suit dispatch status
+  assert_contains "$OUT" "usage:      claude  five_hour 100%" "a refused run still records its usage"
 }

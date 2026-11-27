@@ -34,16 +34,17 @@ runner_model_args() {
   return 0
 }
 
-# runner_usage < LOG   reads a plan run's log and prints "rejected <limit type> <reset epoch>"
-# for each usage limit that refused the agent (see hold.sh). Claude logs a rate_limit_event
-# line like this one (one line, shortened here):
+# runner_usage < LOG   reads a plan run's log and prints, for hold.sh:
+#   window <name> <utilization> <reset epoch>   each usage window it reports (0.63 = 63% used)
+#   rejected <limit type> <reset epoch>         each usage limit that refused the agent
+# Claude logs a rate_limit_event line like this one (one line, shortened here):
 #   {"type":"rate_limit_event","rate_limit_info":{"status":"allowed","resetsAt":1795771200,
 #    "rateLimitType":"five_hour","unifiedWindows":{"five_hour":{"utilization":0.63,
 #    "resetsAt":1795771200,"status":"allowed"},"seven_day":{...}}}}
 # Refused means its status is "rejected", or a window is used up (utilization 1 or more).
 # Plain bash, no jq: jq is optional on the host.
 runner_usage() {
-  local line uw='"unifiedWindows":{' cc='}}' top wins name body reset
+  local line uw='"unifiedWindows":{' cc='}}' top wins name body util reset
   while IFS= read -r line; do
     [[ $line == *'"type":"rate_limit_event"'* ]] || continue
     # Split off the windows: they hold "status" and "resetsAt" keys of their own.
@@ -59,14 +60,16 @@ runner_usage() {
       [[ $top =~ \"resetsAt\":([0-9]+) ]] && reset="${BASH_REMATCH[1]}"
       echo "rejected ${name:-unknown} $reset"
     fi
-    # Each window: "name":{...}. A used-up one counts as refused too.
+    # Each window: "name":{...}. Printed as "window <name> <utilization> <reset epoch>" (hold.sh
+    # holds claude before the wall, at SUIT_LIMIT_PAUSE_AT); a used-up one counts as refused too.
     while [[ $wins =~ \"([a-z_]+)\":\{([^{}]*)\} ]]; do
       wins="${wins#*"${BASH_REMATCH[0]}"}"
       name="${BASH_REMATCH[1]}" body="${BASH_REMATCH[2]}"
-      [[ $body =~ \"utilization\":([0-9]+) ]] && ((BASH_REMATCH[1] >= 1)) || continue
-      reset=""
+      [[ $body =~ \"utilization\":([0-9]+(\.[0-9]+)?) ]] || continue
+      util="${BASH_REMATCH[1]}" reset=""
       [[ $body =~ \"resetsAt\":([0-9]+) ]] && reset="${BASH_REMATCH[1]}"
-      echo "rejected $name $reset"
+      echo "window $name $util $reset"
+      if ((${util%%.*} >= 1)); then echo "rejected $name $reset"; fi
     done
   done
   return 0

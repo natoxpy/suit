@@ -64,6 +64,10 @@ test_daily_limit_stops_new_starts() {
   assert_eq 1 "$done_count" "plans run"
 }
 
+# running_count_is N   succeeds if N plans are in-progress. A function, so wait_until counts
+# again on every try ("$(...)" in its arguments would be counted once, before it starts).
+running_count_is() { (($(grep -l '^status: in-progress' "$PL"/*.md | wc -l) == $1)); }
+
 test_two_at_once_but_one_writer_per_project() {
   setup_project
   echo "SUIT_DISPATCH_MAX=2" >>"$XDG_CONFIG_HOME/suit/suit.env"
@@ -76,7 +80,7 @@ test_two_at_once_but_one_writer_per_project() {
   start_dispatcher
   wait_until 10 has_status "$PL/r1.md" "in-progress"
   # Two run at once: the read-only plan and one writer; the other writer waits.
-  wait_until 5 test "$(grep -l '^status: in-progress' "$PL"/*.md | wc -l)" -eq 2
+  wait_until 5 running_count_is 2
   if has_status "$PL/w1.md" in-progress && has_status "$PL/w2.md" in-progress; then
     fail "two writable plans ran at once on one project"
   fi

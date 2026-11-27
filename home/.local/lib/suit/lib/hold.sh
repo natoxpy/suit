@@ -1,7 +1,8 @@
 # hold.sh: holds, so the dispatcher stops starting plans for an agent that cannot work right now
 # (out of usage, out of credits, model server down). A hold is a file in guard/dispatch/hold/:
 #   key=claude                     who is held: an agent, or agent/provider (see suit_hold_key)
-#   kind=limit|failures            refused by a usage limit, or plans failing in a row
+#   kind=limit|near-limit|failures refused by a usage limit, a usage window at SUIT_LIMIT_PAUSE_AT,
+#                                  or plans failing in a row
 #   until=1795771200               epoch; once past, plans start again
 #   minutes=30                     how long a failures hold lasted (doubles if the next plan fails too)
 #   reason=usage limit (five_hour)
@@ -10,8 +11,13 @@
 # a status too, the hold comes back at once, twice as long ("probing"); if it ends any other
 # way, the file is removed.
 # Failures in a row are counted in guard/dispatch/hold/streak/<key>, one plan file per line.
+# The usage windows an agent reported in its last plan run (claude: 5-hour and 7-day) are kept
+# in guard/dispatch/usage/<key> for `suit dispatch status`: "plan ID", "at EPOCH", then one
+# "window NAME PERCENT RESET" line each.
 # Settings (suit.env): SUIT_FAIL_HOLD_AFTER    failures in a row before a hold (0 = never)
 #                      SUIT_FAIL_HOLD_MINUTES  the first hold's length
+#                      SUIT_LIMIT_PAUSE_AT     hold when a usage window is this full (0.9 = 90%);
+#                                              SUIT_LIMIT_PAUSE_AT_<agent> for one agent
 # (defaults in paths.sh)
 
 SUIT_HOLD_MAX_MINUTES=480 # a failures hold doubles up to 8 hours
@@ -84,6 +90,75 @@ suit_hold_settings() {
     after=3 minutes=30
   fi
   echo "$after $minutes"
+}
+
+# suit_hold_percent NUMBER   prints 0.63 as 63, 1 or 1.0 as 100 (bash has no decimals);
+# fails for anything else
+suit_hold_percent() {
+  local frac
+  [[ $1 =~ ^([0-9]+)(\.([0-9]*))?$ ]] || return 1
+  frac="${BASH_REMATCH[3]}00"                              # "63" -> "6300", "" -> "00"
+  echo $((10#${BASH_REMATCH[1]} * 100 + 10#${frac:0:2})) # 10#: "08" is decimal, not octal
+}
+
+# suit_hold_pause_at AGENT   prints the percent at which AGENT is held before the wall:
+# SUIT_LIMIT_PAUSE_AT_<agent>, else SUIT_LIMIT_PAUSE_AT. A value that is not above 0 and at
+# most 1 gives 90, with a warning on stderr.
+suit_hold_pause_at() {
+  local var="SUIT_LIMIT_PAUSE_AT_$1" name=SUIT_LIMIT_PAUSE_AT v pct
+  v="${!var:-$SUIT_LIMIT_PAUSE_AT}" # ${!var}: the variable named in var; :- falls back
+  [[ -z ${!var:-} ]] || name="$var"
+  if pct="$(suit_hold_percent "$v")" && ((pct > 0 && pct <= 100)); then
+    echo "$pct"
+  else
+    echo "suit: $name must be a number above 0 and at most 1 (0.9 = 90%), not '$v'; using 0.9" >&2
+    echo 90
+  fi
+}
+
+# suit_hold_usage KEY AGENT PLAN CHECK WINDOWS   records the usage windows a run reported
+# (WINDOWS: "window NAME UTILIZATION RESET" lines from runner_usage) for `suit dispatch status`
+# and, if CHECK is 1, holds KEY until the latest reset of the windows at or above AGENT's
+# SUIT_LIMIT_PAUSE_AT. A longer hold already there is kept. Prints what it did.
+suit_hold_usage() {
+  local key="$1" agent="$2" plan="$3" check="$4" windows="$5"
+  local dir f now at w name util reset pct until=0 why="" lockfd
+  local -A last=() hold=()
+  dir="$(suit_hold_dir)"
+  mkdir -p "$dir" "$SUIT_GUARD/dispatch/usage"
+  now="$(date +%s)"
+  # The last report of each window counts: it is the most recent.
+  while read -r w name util reset; do
+    [[ $w == window && -n $name ]] || continue
+    pct="$(suit_hold_percent "$util")" || continue
+    [[ $reset =~ ^[0-9]+$ ]] || reset=0
+    last[$name]="$pct $reset"
+  done <<<"$windows"
+  ((${#last[@]})) || return 0
+  {
+    echo "plan $plan"
+    echo "at $now"
+    for name in "${!last[@]}"; do echo "window $name ${last[$name]}"; done | sort
+  } >"$SUIT_GUARD/dispatch/usage/${key//\//+}"
+
+  ((check)) || return 0
+  at="$(suit_hold_pause_at "$agent")"
+  ((at < 100)) || return 0 # 1 = hold only when refused (a used-up window is a refusal)
+  for name in "${!last[@]}"; do
+    read -r pct reset <<<"${last[$name]}"
+    ((pct >= at && reset > now)) || continue
+    why="${why:+$why, }$name at $pct%"
+    ((reset > until)) && until="$reset"
+  done
+  [[ -n $why ]] || return 0
+
+  exec {lockfd}>"$dir/.lock"
+  flock "$lockfd"
+  f="$(suit_hold_file "$key")"
+  suit_hold_read "$f" || true
+  if [[ ${hold[until]:-} =~ ^[0-9]+$ ]] && ((hold[until] >= until)); then return 0; fi
+  suit_hold_write "$key" near-limit "$until" "${hold[minutes]:-0}" "$why, pause at $at%" "${hold[plans]:-}"
+  echo "$key is held until $(suit_hold_time "$until"): $why (SUIT_LIMIT_PAUSE_AT: $at%)"
 }
 
 # suit_hold_after_run KEY OUTCOME PLANFILE [LIMIT_TYPE RESET]   updates holds after a plan run.
@@ -162,6 +237,34 @@ suit_hold_list() {
     st=expired
     if [[ ${hold[until]:-} =~ ^[0-9]+$ ]] && ((hold[until] > now)); then st=held; fi
     printf '%s|%s|%s|%s|%s\n' "${hold[key]:-?}" "$st" "${hold[until]:-}" "${hold[reason]:-}" "${hold[plans]:-}"
+  done
+  return 0
+}
+
+# suit_hold_usage_lines   prints one line per agent with usage figures, for `suit dispatch status`:
+#   claude  five_hour 63% (resets 14:00), seven_day 26% (resets Dec 01 08:00)  [after plan foo, 12m ago]
+suit_hold_usage_lines() {
+  local f k a b c plan at now ws
+  now="$(date +%s)"
+  for f in "$SUIT_GUARD/dispatch/usage"/*; do
+    [[ -f $f ]] || continue
+    plan="?" at="$now" ws=""
+    while read -r k a b c; do
+      case "$k" in
+        plan) plan="$a" ;;
+        at) [[ $a =~ ^[0-9]+$ ]] && at="$a" ;;
+        window)
+          if [[ $c =~ ^[0-9]+$ ]] && ((c > now)); then
+            ws="${ws:+$ws, }$a $b% (resets $(suit_hold_time "$c"))"
+          else
+            ws="${ws:+$ws, }$a $b% (reset since)"
+          fi
+          ;;
+      esac
+    done <"$f"
+    [[ -n $ws ]] || continue
+    k="${f##*/}"
+    printf '%s  %s  [after plan %s, %s ago]\n' "${k//+//}" "$ws" "$plan" "$(suit_dispatch_ago $((now - at)))"
   done
   return 0
 }

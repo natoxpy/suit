@@ -150,8 +150,13 @@ writable plan runs per project at a time.
   `provider/model` only that provider is held, so a local model keeps running while a paid one
   is out of credits. When the hold ends, the next plan is the test: if it fails too, the hold
   comes back twice as long, up to 8 hours.
-`suit dispatch status` lists holds and the plans they failed; a plan run by hand while its agent
-is held waits too.
+- A usage window at `SUIT_LIMIT_PAUSE_AT` (0.9 = 90%; `SUIT_LIMIT_PAUSE_AT_claude` for claude
+  only) after a plan: held until that window resets, so the rest is left for your own sessions.
+  The plan itself ends normally. `1` = hold only when refused. suit sees the figures only when a
+  plan runs, so your own use shows up at the next plan.
+
+`suit dispatch status` lists holds, the plans they failed, and each agent's usage windows as of
+its last plan; a plan run by hand while its agent is held waits too.
 
 ## Files
 

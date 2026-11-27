@@ -420,7 +420,7 @@ suit_plan_block() {
 # the plan's Results and status; if it stops without doing so, the plan is marked failed.
 suit_plan_run() {
   local root="$1" plans="$2" f id why problems st proj real agent cap logs log lockfd rc=0 flag=-r
-  local model off usage limit ltype reset holdkey outcome holdplan last line _
+  local model off usage limit ltype reset holdkey outcome holdplan last line windows _
   local -a caps=() runargs=()
   f="$(suit_plan_resolve "$plans" "${3:-}")" || return 1
   id="${f##*/}"
@@ -578,6 +578,14 @@ suit_plan_run() {
     while IFS= read -r line; do
       echo "$(date '+%F %T') $id: $line" | tee -a "$log"
     done < <(suit_hold_after_run "$holdkey" "$outcome" "$holdplan" "$ltype" "$reset")
+  fi
+  # Usage windows the agent reported: kept for `suit dispatch status`, and a window at
+  # SUIT_LIMIT_PAUSE_AT holds the agent before the wall (not after a refusal: held already).
+  windows="$(grep '^window ' <<<"$usage" || true)"
+  if [[ -n $windows ]]; then
+    while IFS= read -r line; do
+      echo "$(date '+%F %T') $id: $line" | tee -a "$log"
+    done < <(suit_hold_usage "$holdkey" "$agent" "$id" "$([[ $outcome == limit ]] && echo 0 || echo 1)" "$windows" 2>&1)
   fi
   echo "$(date '+%F %T') $id: finished, exit $rc, status ${st:-unknown}" | tee -a "$log"
   return "$rc"

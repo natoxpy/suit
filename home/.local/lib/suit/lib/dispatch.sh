@@ -319,6 +319,12 @@ suit_dispatch_status() {
       echo "            failed because of it: $(for f in $hplans; do printf '%s ' "$(basename "$f" .md)"; done)(--requeue sets them back)"
     fi
   done < <(suit_hold_list)
+  # Usage windows each agent reported in its last plan run (claude's 5-hour and 7-day).
+  line="usage:     "
+  while IFS= read -r t; do
+    echo "$line $t"
+    line="           "
+  done < <(suit_hold_usage_lines)
 
   while read -r root; do
     [[ -d $root ]] || continue
