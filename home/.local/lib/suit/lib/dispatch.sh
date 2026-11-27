@@ -3,10 +3,12 @@
 #   suit dispatch status       is it running, what is it doing, what waits for you
 #   suit dispatch stop [--now] drain and exit (--now: also stop the running plans)
 #   suit dispatch start        start the systemd user service
+#   suit dispatch pause|resume keep running, but start nothing new / start again
 # Each plan runs as its own `suit plan run`, so it gets its own cleanup and log.
 # Settings (suit.env): SUIT_DISPATCH_MAX       plans at once (default 1)
 #                      SUIT_DISPATCH_DAILY     plan starts per day (default 100)
 #                      SUIT_DISPATCH_INTERVAL  seconds between looks (default 10)
+# The dispatcher rereads them from suit.env on every look: edit the file, no restart needed.
 # Stopping (Ctrl-C, or SIGTERM from `systemctl --user stop`) drains: no new plans start, the
 # running ones finish, then the dispatcher exits. A second Ctrl-C exits at once and leaves the
 # running plans to finish on their own.
@@ -46,12 +48,29 @@ suit_dispatch_ago() {
   fi
 }
 
+# suit_dispatch_valid MAX DAILY EVERY   succeeds if the three limits are usable whole numbers
+suit_dispatch_valid() {
+  [[ $1 =~ ^[1-9][0-9]*$ && $2 =~ ^[0-9]+$ && $3 =~ ^[1-9][0-9]*$ ]]
+}
+
+# suit_dispatch_limits   prints "MAX DAILY EVERY" as suit.env says now. It reads the file in a
+# subshell ( ... ), so sourcing it again cannot change anything else in the dispatcher.
+# A setting removed from suit.env keeps its last value until the dispatcher restarts.
+suit_dispatch_limits() {
+  (
+    if [[ -f $SUIT_CONFIG/suit.env ]]; then source "$SUIT_CONFIG/suit.env" >/dev/null 2>&1 || true; fi
+    echo "${SUIT_DISPATCH_MAX:-1} ${SUIT_DISPATCH_DAILY:-100} ${SUIT_DISPATCH_INTERVAL:-10}"
+  )
+}
+
 # suit dispatch ...
 suit_dispatch() {
   case "${1:-}" in
     status) shift; suit_dispatch_status "$@" ;;
     stop)   shift; suit_dispatch_stop "$@" ;;
     start)  shift; suit_dispatch_start "$@" ;;
+    pause)  shift; suit_dispatch_pause "$@" ;;
+    resume) shift; suit_dispatch_resume "$@" ;;
     *)      suit_dispatch_loop "$@" ;;      # a folder named like a command: give it as ./status
   esac
 }
@@ -92,12 +111,12 @@ suit_dispatch_roots() {
 # suit_dispatch_loop [dir...]   the dispatcher itself
 suit_dispatch_loop() {
   local max="${SUIT_DISPATCH_MAX:-1}" daily="${SUIT_DISPATCH_DAILY:-100}" every="${SUIT_DISPATCH_INTERVAL:-10}"
-  local root key plans f id job why started lockfd sleeper capped=0 draining=0
-  local -a roots=()
+  local root key plans f id job why started lockfd sleeper capped=0 draining=0 paused=0 nmax ndaily nevery badlim=""
+  local -a roots=() startable=()
   local -A pid_of=() rw_of=()      # running job "<key>/<id>" -> its pid / 1 if it writes
   local -A writing=()              # project key -> 1 while one of its writable plans runs
 
-  [[ $max =~ ^[1-9][0-9]*$ && $daily =~ ^[0-9]+$ && $every =~ ^[1-9][0-9]*$ ]] ||
+  suit_dispatch_valid "$max" "$daily" "$every" ||
     { echo "suit dispatch: SUIT_DISPATCH_MAX/DAILY/INTERVAL must be whole numbers" >&2; return 2; }
   mapfile -t roots < <(suit_dispatch_roots "$@") || return 1
   (( $# == 0 || ${#roots[@]} )) || return 1
@@ -139,16 +158,37 @@ suit_dispatch_loop() {
       continue
     fi
 
-    # 3. Runs that died since the last look (older than a minute: a fresh run has no container yet).
+    # 3. Limits from suit.env as it is now, and pause/resume.
+    read -r nmax ndaily nevery < <(suit_dispatch_limits)
+    if [[ "$nmax $ndaily $nevery" != "$max $daily $every" ]]; then
+      if suit_dispatch_valid "$nmax" "$ndaily" "$nevery"; then
+        suit_dispatch_log "limits now: $nmax at a time, $ndaily starts per day, a look every ${nevery}s (were $max, $daily, ${every}s)"
+        max="$nmax"; daily="$ndaily"; every="$nevery"; capped=0
+      elif [[ $badlim != "$nmax $ndaily $nevery" ]]; then      # say it once, not every pass
+        suit_dispatch_log "suit.env: SUIT_DISPATCH_MAX/DAILY/INTERVAL must be whole numbers; keeping $max, $daily, ${every}s"
+        badlim="$nmax $ndaily $nevery"
+      fi
+    fi
+    if [[ -e $SUIT_GUARD/dispatch/paused ]]; then
+      if (( ! paused )); then suit_dispatch_log "paused: nothing new starts (suit dispatch resume)"; suit_dispatch_info paused; fi
+      paused=1
+    elif (( paused )); then
+      suit_dispatch_log "resumed"; suit_dispatch_info running
+      paused=0
+    fi
+
+    # 4. Runs that died since the last look (older than a minute: a fresh run has no container yet).
     (( $# )) || mapfile -t roots < <(suit_dispatch_roots)
     for root in "${roots[@]}"; do
       if [[ -d $root ]]; then suit_plan_reconcile "$SUIT_PROJECTS/$(suit_project_key "$root")/plans" 60; fi
     done
 
-    # 4. Start what may start, up to the limits. Without dirs, new projects show up by themselves.
+    # 5. Start what may start, up to the limits (nothing while paused).
     started="$SUIT_GUARD/dispatch/starts-$(date +%F)"      # one line per plan started today
     touch "$started"
-    for root in "${roots[@]}"; do
+    startable=("${roots[@]}")
+    if (( paused )); then startable=(); fi
+    for root in "${startable[@]}"; do
       (( ${#pid_of[@]} < max )) || break
       [[ -d $root ]] || continue
       key="$(suit_project_key "$root")"
@@ -194,9 +234,10 @@ suit_dispatch_loop() {
 # that are running or waiting. Changes nothing (unlike a dispatcher pass, it resets no plan).
 suit_dispatch_status() {
   local root key plans f id name st line t now used=0 queued=0 failed=0 blocked=0
-  local max="${SUIT_DISPATCH_MAX:-1}" daily="${SUIT_DISPATCH_DAILY:-100}" every="${SUIT_DISPATCH_INTERVAL:-10}"
+  local max daily every
   local -A info=()
   local -a running=() approval=()
+  read -r max daily every < <(suit_dispatch_limits)    # what a running dispatcher uses too
   (( $# == 0 )) || { echo "usage: suit dispatch status" >&2; return 2; }
   now="$(date +%s)"
 
@@ -213,6 +254,9 @@ suit_dispatch_status() {
     used="$(wc -l < "$SUIT_GUARD/dispatch/starts-$(date +%F)")"
   fi
   echo "limits:     $max at a time, $daily starts per day ($used used today), a look every ${every}s"
+  if [[ -e $SUIT_GUARD/dispatch/paused ]]; then
+    echo "paused:     for $(suit_dispatch_ago $(( now - $(stat -c %Y "$SUIT_GUARD/dispatch/paused") ))): nothing new starts (suit dispatch resume)"
+  fi
 
   while read -r root; do
     [[ -d $root ]] || continue
@@ -322,4 +366,25 @@ suit_dispatch_start() {
   if ! systemctl --user is-enabled suit-dispatch >/dev/null 2>&1; then
     echo "to start it at every login too: systemctl --user enable suit-dispatch"
   fi
+}
+
+# suit_dispatch_pause / suit_dispatch_resume   a flag file the dispatcher looks at on every pass.
+# Paused, it keeps running (and tidying up) but starts no plan; running plans carry on.
+# The flag stays if the dispatcher restarts, so it also starts paused.
+suit_dispatch_pause() {
+  (( $# == 0 )) || { echo "usage: suit dispatch pause" >&2; return 2; }
+  mkdir -p "$SUIT_GUARD/dispatch"
+  : > "$SUIT_GUARD/dispatch/paused"
+  echo "paused: running plans continue, nothing new starts until: suit dispatch resume"
+  if ! suit_dispatch_running; then echo "(the dispatcher is not running; it will start paused)"; fi
+}
+
+suit_dispatch_resume() {
+  (( $# == 0 )) || { echo "usage: suit dispatch resume" >&2; return 2; }
+  if [[ ! -e $SUIT_GUARD/dispatch/paused ]]; then
+    echo "the dispatcher is not paused"
+    return 0
+  fi
+  rm -f -- "$SUIT_GUARD/dispatch/paused"
+  echo "resumed: plans start again at the dispatcher's next look"
 }
