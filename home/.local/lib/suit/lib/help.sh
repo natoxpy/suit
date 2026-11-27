@@ -7,24 +7,37 @@ else
 fi
 
 suit_help() {
-  cat <<EOF
+  cat <<HELP
 ${C_B}suit${C_R} - compose capabilities into containers and hand them to AI agents
 
 ${C_B}Usage${C_R}
-  ${C_G}suit${C_R} [run] <capability>... [dir] [flags]   start an agent in a container
+  ${C_G}suit${C_R} [run] [capability...] [dir] [flags]   start an agent in a container
   ${C_G}suit${C_R} <command> [args]
 
 ${C_B}Commands${C_R}
   ${C_C}run${C_R}        start an agent (the default, 'run' can be left out)
-  ${C_C}mix${C_R}        combine capabilities into one image
-  ${C_C}list${C_R}       show capabilities and mixes
-  ${C_C}remove${C_R}     delete a mix
-  ${C_C}rebuild${C_R}    rebuild images
-  ${C_C}plan${C_R}       list, review and approve plans
-  ${C_C}dispatch${C_R}   start the plan dispatcher
-  ${C_C}doctor${C_R}     check that the setup is working and safe
+  ${C_C}mix${C_R}        build an image for a set of capabilities:  suit mix [-a agent] <capability>...
+  ${C_C}list${C_R}       show agents, capabilities and built images
+  ${C_C}remove${C_R}     delete a mix:  suit remove [-a agent] <capability>...
+  ${C_C}rebuild${C_R}    rebuild images:  suit rebuild [base|mixes|<agent>]   (no argument: everything)
+  ${C_C}plan${C_R}       list, review and approve plans ${C_D}(not implemented yet)${C_R}
+  ${C_C}dispatch${C_R}   start the plan dispatcher ${C_D}(not implemented yet)${C_R}
+  ${C_C}doctor${C_R}     check that the setup is working and safe:  suit doctor [--deep]
   ${C_C}help${C_R}       this text
 
+${C_B}Run flags${C_R}
+  ${C_C}-w${C_R}, --rw          mount the project writable (the default is read-only; -r, --ro forces that)
+  ${C_C}-a${C_R}, --agent NAME  which agent to start (default: ${SUIT_RUNNER})
+  ${C_C}-x${C_R}, --exec        run a command in the container instead of the agent (bare -x gives a shell)
+  ${C_C}-R${C_R}, --ro-dir P    keep sub-path P read-only inside a writable project
+  ${C_C}-W${C_R}, --rw-dir P    make sub-path P writable inside a read-only project
+  ${C_C}--${C_R}                everything after goes to the agent, or is the command with -x
+
+${C_B}Examples${C_R}
+  suit ~/box                        read-only session in ~/box
+  suit openscad pdf ~/box -w        writable session with two capabilities (build them first: suit mix openscad pdf)
+  suit -x openscad -- openscad --version
+
 ${C_D}Settings: ${SUIT_CONFIG:-~/.config/suit}/suit.env   Data: ${SUIT_DATA:-~/.local/share/suit}${C_R}
-EOF
+HELP
 }
