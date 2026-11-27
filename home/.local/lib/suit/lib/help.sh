@@ -1,9 +1,17 @@
 # help.sh: colorized help. Colors only when stdout is a terminal.
 
 if [[ -t 1 && -z "${NO_COLOR:-}" ]]; then
-  C_B=$'\e[1m'; C_D=$'\e[2m'; C_G=$'\e[32m'; C_C=$'\e[36m'; C_R=$'\e[0m'
+  C_B=$'\e[1m'
+  C_D=$'\e[2m'
+  C_G=$'\e[32m'
+  C_C=$'\e[36m'
+  C_R=$'\e[0m'
 else
-  C_B=""; C_D=""; C_G=""; C_C=""; C_R=""
+  C_B=""
+  C_D=""
+  C_G=""
+  C_C=""
+  C_R=""
 fi
 
 suit_help() {

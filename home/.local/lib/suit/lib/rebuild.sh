@@ -38,7 +38,7 @@ suit_build() {
   local kind="$1" tag="$2" dir="$3"
   local -a fresh=()
   shift 3
-  if (( ${SUIT_FRESH:-0} )); then fresh=(--no-cache); fi
+  if ((${SUIT_FRESH:-0})); then fresh=(--no-cache); fi
   engine build "${fresh[@]}" "$@" --label "suit.inputs.$kind=$(suit_inputs_hash "$dir")" \
     -t "$tag" -f "$dir/Dockerfile" "$dir"
 }
@@ -47,17 +47,24 @@ suit_rebuild() {
   local target="" a
   for a in "$@"; do
     case "$a" in
-      --fresh) SUIT_FRESH=1 ;;         # global: suit_build and suit_rebuild_mixes read it
-      -*) echo "usage: suit rebuild [--fresh] [all|base|proxy|mixes|<agent>]" >&2; return 2 ;;
+      --fresh) SUIT_FRESH=1 ;; # global: suit_build and suit_rebuild_mixes read it
+      -*)
+        echo "usage: suit rebuild [--fresh] [all|base|proxy|mixes|<agent>]" >&2
+        return 2
+        ;;
       *)
-        [[ -z $target ]] || { echo "usage: suit rebuild [--fresh] [all|base|proxy|mixes|<agent>]" >&2; return 2; }
-        target="$a" ;;
+        [[ -z $target ]] || {
+          echo "usage: suit rebuild [--fresh] [all|base|proxy|mixes|<agent>]" >&2
+          return 2
+        }
+        target="$a"
+        ;;
     esac
   done
   suit_engine_env
   suit_rebuild_target "${target:-all}"
 
-  if (( ${SUIT_FRESH:-0} )); then
+  if ((${SUIT_FRESH:-0})); then
     # The images just replaced are left untagged ("dangling"). In suit's own store only.
     echo "deleting old image layers..."
     engine image prune -f >/dev/null
@@ -77,7 +84,7 @@ suit_rebuild_target() {
       ;;
     base)
       # Only the base comes from a registry; the other images build on localhost/suit-base.
-      if (( ${SUIT_FRESH:-0} )); then pull=(--pull=always); fi
+      if ((${SUIT_FRESH:-0})); then pull=(--pull=always); fi
       suit_build base "$SUIT_IMAGE_PREFIX-base" "$SUIT_LIB/base" "${pull[@]}"
       ;;
     proxy)

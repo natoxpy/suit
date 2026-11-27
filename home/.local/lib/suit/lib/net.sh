@@ -4,8 +4,8 @@
 #   model   only the allowed hosts, through a per-run proxy. The agent sits on a network
 #           with no way out; the proxy sits on that one and on a normal one.
 
-SUIT_NET_INTERNAL=suit-internal   # no route out: model-mode containers join only this one
-SUIT_NET_EGRESS=suit-egress       # normal network with internet: only the proxy joins it
+SUIT_NET_INTERNAL=suit-internal # no route out: model-mode containers join only this one
+SUIT_NET_EGRESS=suit-egress     # normal network with internet: only the proxy joins it
 
 # suit_net_networks   creates the two networks the first time they are needed.
 suit_net_networks() {
@@ -19,8 +19,8 @@ suit_net_networks() {
 # the runner's RUNNER_HOSTS plus yours from SUIT_NET_ALLOW (space-separated).
 suit_net_hosts() {
   local -a mine=()
-  read -r -a mine <<< "${SUIT_NET_ALLOW:-}"
-  (( ${#RUNNER_HOSTS[@]} + ${#mine[@]} )) || return 0
+  read -r -a mine <<<"${SUIT_NET_ALLOW:-}"
+  ((${#RUNNER_HOSTS[@]} + ${#mine[@]})) || return 0
   printf '%s\n' "${RUNNER_HOSTS[@]}" "${mine[@]}" | sort -u
 }
 
@@ -30,7 +30,7 @@ suit_net_hosts() {
 # Needs SUIT_HARDEN (suit_harden_flags) to be filled first.
 suit_net_proxy() {
   local run="$1" name ip
-  name="suit-proxy-${run##*.}"      # run.Ab12Cd -> suit-proxy-Ab12Cd
+  name="suit-proxy-${run##*.}" # run.Ab12Cd -> suit-proxy-Ab12Cd
   mkdir -p "$SUIT_DATA/logs"
   suit_net_networks
 
@@ -43,7 +43,10 @@ suit_net_proxy() {
 
   # Use the proxy's address on the internal network, so the agent needs no DNS.
   ip="$(engine inspect --format "{{(index .NetworkSettings.Networks \"$SUIT_NET_INTERNAL\").IPAddress}}" "$name")"
-  [[ -n $ip ]] || { echo "suit run: could not find the proxy's address" >&2; return 1; }
+  [[ -n $ip ]] || {
+    echo "suit run: could not find the proxy's address" >&2
+    return 1
+  }
   SUIT_PROXY="http://$ip:8888"
 
   # Both spellings: some tools read only the upper-case names, others (curl) only lower-case.

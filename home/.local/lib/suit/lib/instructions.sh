@@ -15,7 +15,7 @@ suit_instructions() {
     printf '# Session mode\nThe project at /workspace is mounted WRITABLE this session. You may edit files there.\n\n'
   fi
 
-  if (( $# )); then
+  if (($#)); then
     printf 'Exceptions to the mode above:\n'
     for n in "$@"; do
       printf -- '- `/workspace/%s` is %s\n' "${n%%|*}" "${n#*|}"
@@ -33,7 +33,7 @@ suit_instructions() {
     none) printf 'No network at all. Do not try to download anything or reach any host; say so if the task needs it.\n\n' ;;
     model)
       printf 'No direct internet. Only these hosts are reachable, through the proxy in HTTP_PROXY/HTTPS_PROXY (most tools use it on their own):\n'
-      if (( ${#nethosts[@]} )); then
+      if ((${#nethosts[@]})); then
         for n in "${nethosts[@]}"; do printf -- '- %s\n' "$n"; done
       else
         printf -- '- (none)\n'
@@ -42,11 +42,11 @@ suit_instructions() {
       ;;
   esac
 
-  base="$SUIT_CONFIG/notes/base.md"                 # your copy wins over the shipped one
+  base="$SUIT_CONFIG/notes/base.md" # your copy wins over the shipped one
   [[ -f $base ]] || base="$SUIT_LIB/base/base.md"
   [[ -f $base ]] && cat "$base"
 
-  if (( ${#caps[@]} )); then
+  if ((${#caps[@]})); then
     printf '\n# Capabilities this session\nThese tools are installed in this container, in addition to the base tools.\n'
     for n in $(printf '%s\n' "${caps[@]}" | sort -u); do
       printf '\n## %s\n' "$n"
@@ -54,9 +54,12 @@ suit_instructions() {
     done
   fi
 
-  base="$SUIT_CONFIG/notes/plans.md"                # the plan rules; your copy wins
+  base="$SUIT_CONFIG/notes/plans.md" # the plan rules; your copy wins
   [[ -f $base ]] || base="$SUIT_LIB/base/plans.md"
-  if [[ -f $base ]]; then printf '\n'; cat "$base"; fi
+  if [[ -f $base ]]; then
+    printf '\n'
+    cat "$base"
+  fi
   suit_models_notes
 
   if [[ -f "$RUNNER_DIR/notes.md" ]]; then

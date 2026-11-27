@@ -16,7 +16,10 @@ suit_doctor() {
   case "${1:-}" in
     "") ;;
     --deep) deep=1 ;;
-    *) echo "usage: suit doctor [--deep]" >&2; return 2 ;;
+    *)
+      echo "usage: suit doctor [--deep]" >&2
+      return 2
+      ;;
   esac
   if [[ -t 1 && -z "${NO_COLOR:-}" ]]; then
     ok_m=$'\e[32mok\e[0m  '
@@ -171,7 +174,7 @@ suit_doctor_curl() {
   shift
   out="$(engine run --rm "${SUIT_HARDEN[@]}" "${SUIT_NET_FLAGS[@]}" "$img" \
     curl -s -m 8 -o /dev/null -w '%{http_connect} %{http_code}' "$@" 2>/dev/null || true)"
-  read -r c h <<< "$out"
+  read -r c h <<<"$out"
   if [[ $c == 403 ]]; then echo 403; else echo "${h:-000}"; fi
 }
 
@@ -188,11 +191,11 @@ suit_doctor_net() {
     return
   fi
 
-  printf 'example.com\n' > "$dir/allowed-hosts"
+  printf 'example.com\n' >"$dir/allowed-hosts"
   if [[ -n "${SUIT_CHECK_URL:-}" ]]; then
-    host="${SUIT_CHECK_URL#*://}"   # drop the scheme:    http://h:8080/v1 -> h:8080/v1
-    host="${host%%[/:]*}"           # drop port and path: h:8080/v1 -> h
-    printf '%s\n' "$host" >> "$dir/allowed-hosts"
+    host="${SUIT_CHECK_URL#*://}" # drop the scheme:    http://h:8080/v1 -> h:8080/v1
+    host="${host%%[/:]*}"         # drop port and path: h:8080/v1 -> h
+    printf '%s\n' "$host" >>"$dir/allowed-hosts"
   fi
 
   if ! suit_net_proxy "$dir"; then
@@ -204,16 +207,16 @@ suit_doctor_net() {
   # a. An allowed host answers through the proxy.
   code="$("${run[@]}" https://example.com 2>/dev/null || true)"
   case "$code" in
-    403)   suit_bad "allowed host example.com was refused by the proxy (check FilterType in tinyproxy.conf)" ;;
-    000|"") suit_warn "no answer from example.com through the proxy (is the host online?)" ;;
-    *)     suit_ok "allowed host gets through the proxy (example.com, HTTP $code)" ;;
+    403) suit_bad "allowed host example.com was refused by the proxy (check FilterType in tinyproxy.conf)" ;;
+    000 | "") suit_warn "no answer from example.com through the proxy (is the host online?)" ;;
+    *) suit_ok "allowed host gets through the proxy (example.com, HTTP $code)" ;;
   esac
 
   # b. Any other host is refused. 403 is the proxy's refusal; 000 means no connection at all.
   code="$("${run[@]}" https://example.org 2>/dev/null || true)"
   case "$code" in
-    403|000|"") suit_ok "other hosts are refused (example.org)" ;;
-    *)          suit_bad "example.org got through the proxy (HTTP $code)" ;;
+    403 | 000 | "") suit_ok "other hosts are refused (example.org)" ;;
+    *) suit_bad "example.org got through the proxy (HTTP $code)" ;;
   esac
 
   # c. Going around the proxy goes nowhere, even to an allowed host.
@@ -260,7 +263,7 @@ suit_doctor_plans() {
 
   # Approvals live in guard: other users should not even read it.
   perm="$(stat -c %a "$SUIT_GUARD")"
-  if (( 8#$perm & 8#077 )); then
+  if ((8#$perm & 8#077)); then
     suit_warn "$SUIT_GUARD is readable by other users (mode $perm). Fix: chmod 700 $SUIT_GUARD"
   else
     suit_ok "guard folder is private (mode $perm)"
@@ -275,47 +278,55 @@ suit_doctor_plans() {
   # Every project: its folder still there, and its plans in order.
   for rf in "$SUIT_PROJECTS"/*/root; do
     [[ -f $rf ]] || continue
-    root="$(< "$rf")"
-    key="${rf%/root}"; key="${key##*/}"
-    if [[ ! -d $root ]]; then gone+=("$root ($key)"); continue; fi
-    if [[ "$(suit_project_key "$root")" != "$key" ]]; then moved+=("$root ($key)"); continue; fi
+    root="$(<"$rf")"
+    key="${rf%/root}"
+    key="${key##*/}"
+    if [[ ! -d $root ]]; then
+      gone+=("$root ($key)")
+      continue
+    fi
+    if [[ "$(suit_project_key "$root")" != "$key" ]]; then
+      moved+=("$root ($key)")
+      continue
+    fi
     plans="$SUIT_PROJECTS/$key/plans"
     for f in "$plans"/*.md "$plans"/archive; do
-      if [[ -L $f ]]; then n_link=$(( n_link + 1 )); fi
+      if [[ -L $f ]]; then n_link=$((n_link + 1)); fi
     done
     for f in "$plans"/*.md; do
       suit_plan_file_ok "$f" || continue
-      id="${f##*/}"; id="${id%.md}"
-      if [[ -n "$(suit_plan_check "$f")" ]]; then n_bad=$(( n_bad + 1 )); fi
+      id="${f##*/}"
+      id="${id%.md}"
+      if [[ -n "$(suit_plan_check "$f")" ]]; then n_bad=$((n_bad + 1)); fi
       suit_plan_read "$f"
       # shellcheck disable=SC2154  # PLAN_* are set by suit_plan_read (plan.sh)
-      if [[ $PLAN_status == in-progress ]] && (( now - $(stat -c %Y -- "$f") >= 60 )) && ! suit_plan_alive "$id"; then
-        n_stuck=$(( n_stuck + 1 ))
+      if [[ $PLAN_status == in-progress ]] && ((now - $(stat -c %Y -- "$f") >= 60)) && ! suit_plan_alive "$id"; then
+        n_stuck=$((n_stuck + 1))
       fi
     done
     for a in "$SUIT_GUARD/approvals/$key"/*; do
       [[ -f $a ]] || continue
       id="${a##*/}"
       if [[ ! -e $plans/$id.md && ! -e $plans/archive/$id.md ]]; then
-        n_orph=$(( n_orph + 1 ))
+        n_orph=$((n_orph + 1))
         orphans+=("$a")
       fi
     done
   done
-  if (( ${#gone[@]} )); then
+  if ((${#gone[@]})); then
     suit_warn "${#gone[@]} project folder(s) no longer exist; their plans are left in $SUIT_PROJECTS: ${gone[*]}"
   fi
-  if (( ${#moved[@]} )); then
+  if ((${#moved[@]})); then
     suit_warn "${#moved[@]} project(s) whose root file does not match their key: ${moved[*]}"
   fi
-  (( n_bad == 0 ))   || suit_warn "$n_bad plan(s) with an invalid header (see: suit plan ls, INVALID)"
-  (( n_stuck == 0 )) || suit_warn "$n_stuck plan(s) in-progress with no container (a dispatcher sets them to failed)"
-  (( n_link == 0 ))  || suit_warn "$n_link symlink(s) in plans folders (ignored by suit; an agent may have planted them)"
-  if (( n_orph )); then
+  ((n_bad == 0)) || suit_warn "$n_bad plan(s) with an invalid header (see: suit plan ls, INVALID)"
+  ((n_stuck == 0)) || suit_warn "$n_stuck plan(s) in-progress with no container (a dispatcher sets them to failed)"
+  ((n_link == 0)) || suit_warn "$n_link symlink(s) in plans folders (ignored by suit; an agent may have planted them)"
+  if ((n_orph)); then
     suit_warn "$n_orph approval(s) whose plan is gone (harmless; delete them with rm):"
     for a in "${orphans[@]}"; do printf '         %s\n' "$a"; done
   fi
-  if (( ${#gone[@]} + ${#moved[@]} + n_bad + n_stuck + n_link + n_orph == 0 )); then
+  if ((${#gone[@]} + ${#moved[@]} + n_bad + n_stuck + n_link + n_orph == 0)); then
     suit_ok "projects and plans look consistent"
   fi
 
@@ -343,10 +354,10 @@ suit_doctor_tools() {
   echo "plan tools in a container"
   mkdir -p "$dir"
   if engine run --rm "${SUIT_HARDEN[@]}" --network=none \
-      -v "$dir:/plans" -v "$SUIT_LIB/plans-template/_template.md:/plans/_template.md:ro" \
-      -v "$SUIT_LIB/tools/plan-wait:/usr/local/bin/plan-wait:ro" \
-      -v "$SUIT_LIB/tools/plan-new:/usr/local/bin/plan-new:ro" \
-      "$img" sh -c 'p=$(plan-new doctor-check) && test -s "$p" && plan-wait --help >/dev/null' >/dev/null 2>&1 &&
+    -v "$dir:/plans" -v "$SUIT_LIB/plans-template/_template.md:/plans/_template.md:ro" \
+    -v "$SUIT_LIB/tools/plan-wait:/usr/local/bin/plan-wait:ro" \
+    -v "$SUIT_LIB/tools/plan-new:/usr/local/bin/plan-new:ro" \
+    "$img" sh -c 'p=$(plan-new doctor-check) && test -s "$p" && plan-wait --help >/dev/null' >/dev/null 2>&1 &&
     compgen -G "$dir/*-doctor-check.md" >/dev/null; then
     suit_ok "plan-new and plan-wait work (a test plan was written through /plans)"
   else

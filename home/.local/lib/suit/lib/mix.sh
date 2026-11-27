@@ -22,27 +22,49 @@ suit_mix() {
   local agent="$SUIT_RUNNER" name key mixed ctx base_id rc=0
   local -a caps=()
 
-  while (( $# )); do
+  while (($#)); do
     case "$1" in
-      -a|--agent)
-        (( $# >= 2 )) || { echo "suit mix: $1 needs a name" >&2; return 2; }
-        agent="$2"; shift ;;
-      -*) echo "suit mix: unknown option '$1'" >&2; return 2 ;;
-      *)  caps+=("$1") ;;
+      -a | --agent)
+        (($# >= 2)) || {
+          echo "suit mix: $1 needs a name" >&2
+          return 2
+        }
+        agent="$2"
+        shift
+        ;;
+      -*)
+        echo "suit mix: unknown option '$1'" >&2
+        return 2
+        ;;
+      *) caps+=("$1") ;;
     esac
     shift
   done
-  (( ${#caps[@]} )) || { echo "usage: suit mix [-a agent] <capability>..." >&2; return 2; }
+  ((${#caps[@]})) || {
+    echo "usage: suit mix [-a agent] <capability>..." >&2
+    return 2
+  }
 
   for name in "${caps[@]}"; do
-    [[ $name =~ ^[a-z0-9_]+$ ]] || { echo "suit mix: bad capability name '$name' (use a-z, 0-9, _)" >&2; return 2; }
-    suit_cap_dir "$name" >/dev/null || { echo "suit mix: unknown capability '$name' (it needs a Dockerfile and a capability.md). Try: suit list" >&2; return 1; }
+    [[ $name =~ ^[a-z0-9_]+$ ]] || {
+      echo "suit mix: bad capability name '$name' (use a-z, 0-9, _)" >&2
+      return 2
+    }
+    suit_cap_dir "$name" >/dev/null || {
+      echo "suit mix: unknown capability '$name' (it needs a Dockerfile and a capability.md). Try: suit list" >&2
+      return 1
+    }
   done
-  [[ -f "$SUIT_LIB/runners/$agent/Dockerfile" ]] || { echo "suit mix: unknown agent '$agent'" >&2; return 1; }
+  [[ -f "$SUIT_LIB/runners/$agent/Dockerfile" ]] || {
+    echo "suit mix: unknown agent '$agent'" >&2
+    return 1
+  }
 
   suit_engine_env
   engine image exists "$SUIT_IMAGE_PREFIX-base" 2>/dev/null || {
-    echo "suit mix: base image not built. Run: suit rebuild base" >&2; return 1; }
+    echo "suit mix: base image not built. Run: suit rebuild base" >&2
+    return 1
+  }
 
   key="$(suit_mix_key "${caps[@]}")"
   mixed="$SUIT_IMAGE_PREFIX-mix-$key"
@@ -50,10 +72,10 @@ suit_mix() {
   ctx="$(mktemp -d "$SUIT_TMP/mix.XXXXXX")"
   SUIT_CLEANUP+=("$ctx")
 
-  suit_mix_dockerfile "${caps[@]}" > "$ctx/Dockerfile"
+  suit_mix_dockerfile "${caps[@]}" >"$ctx/Dockerfile"
 
   suit_build mix "$mixed" "$ctx" --label "suit.base=$base_id" || rc=$?
-  if (( rc == 0 )); then
+  if ((rc == 0)); then
     suit_build runner "$SUIT_IMAGE_PREFIX-$agent-$key" "$SUIT_LIB/runners/$agent" \
       --label "suit.base=$base_id" --build-arg "BASE=$mixed" || rc=$?
   fi
@@ -65,25 +87,42 @@ suit_remove() {
   local agent="$SUIT_RUNNER" key img mixed
   local -a caps=()
 
-  while (( $# )); do
+  while (($#)); do
     case "$1" in
-      -a|--agent)
-        (( $# >= 2 )) || { echo "suit remove: $1 needs a name" >&2; return 2; }
-        agent="$2"; shift ;;
-      -*) echo "suit remove: unknown option '$1'" >&2; return 2 ;;
-      *)  caps+=("$1") ;;
+      -a | --agent)
+        (($# >= 2)) || {
+          echo "suit remove: $1 needs a name" >&2
+          return 2
+        }
+        agent="$2"
+        shift
+        ;;
+      -*)
+        echo "suit remove: unknown option '$1'" >&2
+        return 2
+        ;;
+      *) caps+=("$1") ;;
     esac
     shift
   done
-  (( ${#caps[@]} )) || { echo "usage: suit remove [-a agent] <capability>..." >&2; return 2; }
-  [[ -f "$SUIT_LIB/runners/$agent/Dockerfile" ]] || { echo "suit remove: unknown agent '$agent'" >&2; return 1; }
+  ((${#caps[@]})) || {
+    echo "usage: suit remove [-a agent] <capability>..." >&2
+    return 2
+  }
+  [[ -f "$SUIT_LIB/runners/$agent/Dockerfile" ]] || {
+    echo "suit remove: unknown agent '$agent'" >&2
+    return 1
+  }
 
   suit_engine_env
   key="$(suit_mix_key "${caps[@]}")"
   img="$SUIT_IMAGE_PREFIX-$agent-$key"
   mixed="$SUIT_IMAGE_PREFIX-mix-$key"
 
-  engine image exists "$img" 2>/dev/null || { echo "suit remove: no image $img. See: suit list" >&2; return 1; }
+  engine image exists "$img" 2>/dev/null || {
+    echo "suit remove: no image $img. See: suit list" >&2
+    return 1
+  }
   engine rmi "$img" >/dev/null || return 1
   echo "removed $img"
   # The shared layer goes too, unless another agent's image is still built on it.
@@ -111,21 +150,26 @@ suit_image_stale_reason() {
     "$img" 2>/dev/null) || return 0
 
   case "$rest" in
-    base|proxy)
+    base | proxy)
       [[ $hown == "$(suit_inputs_hash "$SUIT_LIB/$rest")" ]] || echo "build files changed"
-      [[ $rest == base ]] && return 0 ;;
+      [[ $rest == base ]] && return 0
+      ;;
   esac
   want="$(suit_base_id)" || return 0
-  if [[ $hbase != "$want" ]]; then echo "base changed"; return 0; fi
+  if [[ $hbase != "$want" ]]; then
+    echo "base changed"
+    return 0
+  fi
   [[ $rest == proxy ]] && return 0
 
   agent="${rest%%-*}"
   if [[ -f $SUIT_LIB/runners/$agent/Dockerfile && $hrun != "$(suit_inputs_hash "$SUIT_LIB/runners/$agent")" ]]; then
-    echo "$agent changed"; return 0
+    echo "$agent changed"
+    return 0
   fi
   if [[ $rest == *-* ]]; then
     key="${rest#*-}"
-    IFS=- read -r -a caps <<< "$key"
+    IFS=- read -r -a caps <<<"$key"
     cur="$(suit_mix_dockerfile "${caps[@]}" 2>/dev/null | sha256sum | cut -d' ' -f1)"
     if ! suit_mix_dockerfile "${caps[@]}" >/dev/null 2>&1 || [[ $hmix != "$cur" ]]; then
       echo "capabilities changed"
@@ -155,11 +199,11 @@ suit_rebuild_mixes() {
   local repo rest agent key
   local -a caps=()
   while read -r repo <&3; do
-    if (( ! ${SUIT_FRESH:-0} )); then suit_image_stale "$repo" || continue; fi
+    if ((! ${SUIT_FRESH:-0})); then suit_image_stale "$repo" || continue; fi
     rest="${repo#"$SUIT_IMAGE_PREFIX"-}"
     agent="${rest%%-*}"
     key="${rest#*-}"
-    IFS=- read -r -a caps <<< "$key"
+    IFS=- read -r -a caps <<<"$key"
     echo "rebuilding: $agent + ${caps[*]}"
     suit_mix -a "$agent" "${caps[@]}"
   done 3< <(suit_mix_images)

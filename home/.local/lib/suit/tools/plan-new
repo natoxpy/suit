@@ -11,7 +11,10 @@ if [[ ! $name =~ ^[a-z0-9][a-z0-9-]{0,59}$ ]]; then
   exit 1
 fi
 template="$plans/_template.md"
-[[ -s $template ]] || { echo "plan-new: no template at $template" >&2; exit 1; }
+[[ -s $template ]] || {
+  echo "plan-new: no template at $template" >&2
+  exit 1
+}
 
 base="$(date +%F)-$name"
 id="$base"
@@ -20,13 +23,16 @@ n=1
 # the check that the name is free, even if another agent picks the same name at the same moment.
 # Names of archived plans count as taken too.
 set -C
-until [[ ! -e $plans/archive/$id.md ]] && { : > "$plans/$id.md"; } 2>/dev/null; do
-  n=$(( n + 1 ))
-  (( n <= 99 )) || { echo "plan-new: too many plans named $base" >&2; exit 1; }
+until [[ ! -e $plans/archive/$id.md ]] && { : >"$plans/$id.md"; } 2>/dev/null; do
+  n=$((n + 1))
+  ((n <= 99)) || {
+    echo "plan-new: too many plans named $base" >&2
+    exit 1
+  }
   id="$base-$n"
 done
 set +C
 
 # The file is ours now: fill it from the template, with the right id.
-sed "s/^id:.*/id: $id/" "$template" > "$plans/$id.md"
+sed "s/^id:.*/id: $id/" "$template" >"$plans/$id.md"
 echo "$plans/$id.md"

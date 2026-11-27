@@ -15,7 +15,7 @@ RUNNER_PLAN_FLAGS=(--dangerously-skip-permissions)
 # HEADLESS is "headless" or empty. Claude takes both flags in both forms.
 runner_model_args() {
   [[ -n $2 ]] && RUNNER_MODEL_ARGS+=(--model "$2")
-  [[ -n $3 ]] && RUNNER_MODEL_ARGS+=(--effort "$3")   # low, medium, high, xhigh, max
+  [[ -n $3 ]] && RUNNER_MODEL_ARGS+=(--effort "$3") # low, medium, high, xhigh, max
   return 0
 }
 

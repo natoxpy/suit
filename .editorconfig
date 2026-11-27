@@ -1,6 +1,6 @@
 root = true
 
-[{*.sh,suit}]
+[{*.sh,suit,plan-wait,plan-new}]
 indent_style = space
 indent_size = 2
 switch_case_indent = true

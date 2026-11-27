@@ -3,11 +3,13 @@
 
 # Fills the global array SUIT_HARDEN with the flags every container gets.
 suit_harden_flags() {
-  local uid gid; uid="$(id -u)"; gid="$(id -g)"
+  local uid gid
+  uid="$(id -u)"
+  gid="$(id -g)"
   SUIT_HARDEN=(
-    --userns=keep-id --user "$uid:$gid"             # files written to mounts belong to you
+    --userns=keep-id --user "$uid:$gid" # files written to mounts belong to you
     --cap-drop ALL --security-opt no-new-privileges
-    --tmpfs "/home/node:rw,exec,nosuid,nodev,mode=1777"   # podman rejects uid=/gid= here
+    --tmpfs "/home/node:rw,exec,nosuid,nodev,mode=1777" # podman rejects uid=/gid= here
     --tmpfs "/tmp:rw,exec,nosuid,nodev,mode=1777"
     -e HOME=/home/node
   )
@@ -32,9 +34,9 @@ suit_load_runner() {
   # shellcheck disable=SC2034  # RUNNER_DIR: read by instructions.sh and runner.sh; RUNNER_HOSTS: net.sh
   RUNNER_DIR="$SUIT_LIB/runners/$name"
   # shellcheck disable=SC2034
-  RUNNER_HOSTS=()                # optional in runner.sh: hosts the agent needs in network mode 'model'
-  unset -f runner_model_args     # optional in runner.sh: turns -m/-e into agent flags
-  RUNNER_PLAN_FLAGS=()           # optional in runner.sh: extra flags for plan runs (no prompts)
+  RUNNER_HOSTS=()            # optional in runner.sh: hosts the agent needs in network mode 'model'
+  unset -f runner_model_args # optional in runner.sh: turns -m/-e into agent flags
+  RUNNER_PLAN_FLAGS=()       # optional in runner.sh: extra flags for plan runs (no prompts)
   # shellcheck disable=SC1090
   source "$f"
 }
@@ -66,86 +68,133 @@ suit_run() {
   local mode=ro exec=0 dir="" real why agent="$SUIT_RUNNER" net="$SUIT_NET" model="" effort="" spec m p abs rel run img hint rc=0
   local -a subs=() subnotes=() submounts=() args=() tty=() extra=() cmd=() caps=() netflags=() nethosts=()
   local -a SUIT_MOUNT_NOTES=() RUNNER_MOUNTS=()
-  local plans pdata                # this project's plans folder and its parent (projects/<key>)
+  local plans pdata # this project's plans folder and its parent (projects/<key>)
 
-  while (( $# )); do
+  while (($#)); do
     case "$1" in
-      -r|--ro) mode=ro ;;
-      -w|--rw) mode=rw ;;
-      -x|--exec) exec=1 ;;
-      -a|--agent)
-        (( $# >= 2 )) || { echo "suit run: $1 needs a name" >&2; return 2; }
-        agent="$2"; shift ;;
-      -m|--model|-e|--effort)
-        (( $# >= 2 )) || { echo "suit run: $1 needs a value" >&2; return 2; }
-        case "$1" in -m|--model) model="$2" ;; *) effort="$2" ;; esac
-        shift ;;
-      -n|--net)
-        (( $# >= 2 )) || { echo "suit run: $1 needs a mode (model, open, none)" >&2; return 2; }
-        net="$2"; shift ;;
-      -R|--ro-dir|-W|--rw-dir)
-        (( $# >= 2 )) || { echo "suit run: $1 needs a path" >&2; return 2; }
-        case "$1" in -R|--ro-dir) subs+=("ro:$2") ;; *) subs+=("rw:$2") ;; esac
-        shift ;;
-      --) shift; args+=("$@"); break ;;
+      -r | --ro) mode=ro ;;
+      -w | --rw) mode=rw ;;
+      -x | --exec) exec=1 ;;
+      -a | --agent)
+        (($# >= 2)) || {
+          echo "suit run: $1 needs a name" >&2
+          return 2
+        }
+        agent="$2"
+        shift
+        ;;
+      -m | --model | -e | --effort)
+        (($# >= 2)) || {
+          echo "suit run: $1 needs a value" >&2
+          return 2
+        }
+        case "$1" in -m | --model) model="$2" ;; *) effort="$2" ;; esac
+        shift
+        ;;
+      -n | --net)
+        (($# >= 2)) || {
+          echo "suit run: $1 needs a mode (model, open, none)" >&2
+          return 2
+        }
+        net="$2"
+        shift
+        ;;
+      -R | --ro-dir | -W | --rw-dir)
+        (($# >= 2)) || {
+          echo "suit run: $1 needs a path" >&2
+          return 2
+        }
+        case "$1" in -R | --ro-dir) subs+=("ro:$2") ;; *) subs+=("rw:$2") ;; esac
+        shift
+        ;;
+      --)
+        shift
+        args+=("$@")
+        break
+        ;;
       *)
         if [[ -z $dir && $1 =~ ^[a-z0-9_]+$ ]] && suit_cap_dir "$1" >/dev/null; then
-          caps+=("$1")                    # a capability name, given before the directory
+          caps+=("$1") # a capability name, given before the directory
         elif [[ -z $dir && $1 != -* ]]; then
           dir="$1"
         else
           args+=("$1")
-        fi ;;
+        fi
+        ;;
     esac
     shift
   done
 
-  if [[ -n ${SUIT_HEADLESS:-} ]] && (( ! exec && ${#args[@]} == 0 )); then
+  if [[ -n ${SUIT_HEADLESS:-} ]] && ((! exec && ${#args[@]} == 0)); then
     echo "suit run: headless mode needs a task, e.g.: SUIT_HEADLESS=1 suit . \"summarize README.md\"" >&2
     return 2
   fi
 
   case "$net" in
-    model|open) ;;
+    model | open) ;;
     none) netflags=(--network=none) ;;
-    *) echo "suit run: unknown network mode '$net' (use model, open or none)" >&2; return 2 ;;
+    *)
+      echo "suit run: unknown network mode '$net' (use model, open or none)" >&2
+      return 2
+      ;;
   esac
 
   dir="${dir:-${SUIT_DEFAULT_DIR:-.}}"
   real="$(realpath -e -- "$dir" 2>/dev/null)" || {
-    echo "suit run: '$dir' does not exist" >&2; return 1; }
-  [[ -d $real ]] || { echo "suit run: '$dir' is not a directory" >&2; return 1; }
+    echo "suit run: '$dir' does not exist" >&2
+    return 1
+  }
+  [[ -d $real ]] || {
+    echo "suit run: '$dir' is not a directory" >&2
+    return 1
+  }
   dir="$real"
   why="$(suit_mount_refused "$dir")"
-  [[ -z $why ]] || { echo "suit run: refusing to mount '$dir': $why. Use a project folder." >&2; return 1; }
+  [[ -z $why ]] || {
+    echo "suit run: refusing to mount '$dir': $why. Use a project folder." >&2
+    return 1
+  }
 
   for spec in "${subs[@]}"; do
-    m="${spec%%:*}"; p="${spec#*:}"
+    m="${spec%%:*}"
+    p="${spec#*:}"
     [[ $p == /* ]] || p="$dir/$p"
-    abs="$(realpath -e -- "$p" 2>/dev/null)" || { echo "suit run: no such path: $p" >&2; return 1; }
-    [[ "$abs" == "$dir"/* ]] || { echo "suit run: $abs is not inside $dir" >&2; return 1; }
+    abs="$(realpath -e -- "$p" 2>/dev/null)" || {
+      echo "suit run: no such path: $p" >&2
+      return 1
+    }
+    [[ "$abs" == "$dir"/* ]] || {
+      echo "suit run: $abs is not inside $dir" >&2
+      return 1
+    }
     rel="${abs#"$dir"/}"
     submounts+=(-v "$abs:/workspace/$rel:$m")
     subnotes+=("$rel|$([[ $m == ro ]] && echo READ-ONLY || echo WRITABLE)")
   done
 
-  command -v "$SUIT_ENGINE" >/dev/null 2>&1 || { echo "suit run: engine '$SUIT_ENGINE' not found" >&2; return 1; }
+  command -v "$SUIT_ENGINE" >/dev/null 2>&1 || {
+    echo "suit run: engine '$SUIT_ENGINE' not found" >&2
+    return 1
+  }
   suit_load_runner "$agent" || return 1
   suit_engine_env
   img="$SUIT_IMAGE_PREFIX-$RUNNER_NAME"
   hint="suit rebuild $RUNNER_NAME"
-  if (( ${#caps[@]} )); then
+  if ((${#caps[@]})); then
     img="$img-$(suit_mix_key "${caps[@]}")"
     hint="suit mix -a $RUNNER_NAME ${caps[*]}"
   fi
   engine image exists "$img" 2>/dev/null || {
-    echo "suit run: image $img not built. Run: $hint" >&2; return 1; }
+    echo "suit run: image $img not built. Run: $hint" >&2
+    return 1
+  }
   why="$(suit_image_stale_reason "$img")"
   if [[ -n $why ]]; then echo "suit run: note: image $img is stale ($why). Rebuild: $hint" >&2; fi
   if [[ $net == model ]]; then
     engine image exists "$SUIT_IMAGE_PREFIX-proxy" 2>/dev/null || {
       echo "suit run: image $SUIT_IMAGE_PREFIX-proxy not built (needed for network mode 'model'). Run: suit rebuild proxy" >&2
-      return 1; }
+      return 1
+    }
   fi
 
   suit_make_dirs
@@ -170,12 +219,12 @@ suit_run() {
   fi
 
   if [[ $net == model ]]; then
-    suit_net_hosts > "$run/allowed-hosts"
+    suit_net_hosts >"$run/allowed-hosts"
     # shellcheck disable=SC2034  # read by suit_instructions (called below)
-    mapfile -t nethosts < "$run/allowed-hosts"
+    mapfile -t nethosts <"$run/allowed-hosts"
   fi
 
-  suit_instructions "$mode" "${subnotes[@]}" > "$run/INSTRUCTIONS"
+  suit_instructions "$mode" "${subnotes[@]}" >"$run/INSTRUCTIONS"
   runner_prepare "$run"
 
   if [[ -n "${SUIT_HEADLESS:-}" ]]; then
@@ -184,14 +233,16 @@ suit_run() {
     cmd=("${RUNNER_INTERACTIVE[@]}")
     [[ -t 0 && -t 1 ]] && tty=(-it)
   fi
-  if (( exec )); then            # -x: run the given command instead of the agent (default: bash)
-    if (( ${#args[@]} )); then cmd=("${args[@]}"); else cmd=(bash); fi
+  if ((exec)); then # -x: run the given command instead of the agent (default: bash)
+    if ((${#args[@]})); then cmd=("${args[@]}"); else cmd=(bash); fi
     args=()
   else
     [[ $net == none ]] && echo "suit run: note: with no network the agent cannot reach its model." >&2
     if [[ -n $model || -n $effort ]]; then
       declare -F runner_model_args >/dev/null || {
-        echo "suit run: agent '$RUNNER_NAME' does not support -m/-e" >&2; return 1; }
+        echo "suit run: agent '$RUNNER_NAME' does not support -m/-e" >&2
+        return 1
+      }
       RUNNER_MODEL_ARGS=()
       runner_model_args "${SUIT_HEADLESS:+headless}" "$model" "$effort" || return 1
       cmd+=("${RUNNER_MODEL_ARGS[@]}")

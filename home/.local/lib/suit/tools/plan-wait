@@ -7,17 +7,28 @@ plans="${PLAN_WAIT_DIR:-/plans}"
 timeout=90
 ids=()
 
-while (( $# )); do
+while (($#)); do
   case "$1" in
     --timeout)
-      [[ ${2:-} =~ ^[0-9]+$ ]] || { echo "plan-wait: --timeout needs a number of seconds" >&2; exit 1; }
-      timeout="$2"; shift ;;
-    -h|--help) sed -n '2,4p' "$0"; exit 0 ;;
+      [[ ${2:-} =~ ^[0-9]+$ ]] || {
+        echo "plan-wait: --timeout needs a number of seconds" >&2
+        exit 1
+      }
+      timeout="$2"
+      shift
+      ;;
+    -h | --help)
+      sed -n '2,4p' "$0"
+      exit 0
+      ;;
     *) ids+=("${1%.md}") ;;
   esac
   shift
 done
-(( ${#ids[@]} )) || { echo "usage: plan-wait <id>... [--timeout SECONDS]" >&2; exit 1; }
+((${#ids[@]})) || {
+  echo "usage: plan-wait <id>... [--timeout SECONDS]" >&2
+  exit 1
+}
 
 # file ID   prints the plan's file: in /plans, or in /plans/archive (archived plans are done)
 file() {
@@ -25,7 +36,10 @@ file() {
 }
 
 for id in "${ids[@]}"; do
-  [[ -f "$(file "$id")" ]] || { echo "plan-wait: no such plan: $plans/$id.md" >&2; exit 1; }
+  [[ -f "$(file "$id")" ]] || {
+    echo "plan-wait: no such plan: $plans/$id.md" >&2
+    exit 1
+  }
 done
 
 # field FILE KEY   prints a value from the header only (between the first two --- lines),
@@ -46,30 +60,33 @@ field() {
 describe() {
   local f st mode net
   f="$(file "$1")"
-  st="$(field "$f" status)"; mode="$(field "$f" mode)"; net="$(field "$f" network)"
+  st="$(field "$f" status)"
+  mode="$(field "$f" mode)"
+  net="$(field "$f" network)"
   case "$st" in
     queued)
       if [[ ${mode:-ro} == rw || ${net:-model} == open ]]; then
         echo "queued, waiting for the user's approval (suit plan review $1)"
       else
         echo "queued"
-      fi ;;
+      fi
+      ;;
     draft) echo "draft: not queued, so it will not run" ;;
-    *)     echo "${st:-no status}" ;;
+    *) echo "${st:-no status}" ;;
   esac
 }
 
-end=$(( SECONDS + timeout ))
+end=$((SECONDS + timeout))
 while :; do
   pending=()
   for id in "${ids[@]}"; do
     case "$(field "$(file "$id")" status)" in
-      done|failed|blocked) ;;
+      done | failed | blocked) ;;
       *) pending+=("$id") ;;
     esac
   done
-  (( ${#pending[@]} )) || break
-  if (( SECONDS >= end )); then
+  ((${#pending[@]})) || break
+  if ((SECONDS >= end)); then
     echo "STILL WAITING after ${timeout}s:"
     for id in "${pending[@]}"; do echo "  $id: $(describe "$id")"; done
     echo "Run plan-wait again with the same ids to keep waiting."

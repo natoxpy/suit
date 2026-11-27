@@ -19,10 +19,14 @@ runner_model_args() {
     echo "suit run: note: interactive opencode has no model flag; -m/-e are ignored. Pick a model with /models." >&2
     return 0
   fi
-  [[ -n $model ]] || { echo "suit run: opencode needs -m provider/model to use -e (it becomes model#effort)" >&2; return 1; }
+  [[ -n $model ]] || {
+    echo "suit run: opencode needs -m provider/model to use -e (it becomes model#effort)" >&2
+    return 1
+  }
   [[ $model == */* ]] || {
     echo "suit run: opencode models are written provider/model, e.g. local/$model. List them: suit -x -a opencode -- opencode models" >&2
-    return 1; }
+    return 1
+  }
   RUNNER_MODEL_ARGS+=(--model "$model${effort:+#$effort}")
 }
 

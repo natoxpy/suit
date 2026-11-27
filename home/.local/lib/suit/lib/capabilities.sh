@@ -5,7 +5,10 @@
 suit_cap_dir() {
   local d
   for d in "${SUIT_CAP_DIRS[@]}"; do
-    [[ -f "$d/$1/Dockerfile" && -f "$d/$1/capability.md" ]] && { printf '%s\n' "$d/$1"; return 0; }
+    [[ -f "$d/$1/Dockerfile" && -f "$d/$1/capability.md" ]] && {
+      printf '%s\n' "$d/$1"
+      return 0
+    }
   done
   return 1
 }
@@ -20,7 +23,7 @@ suit_cap_names() {
       names+=("$(basename "$(dirname "$f")")")
     done
   done
-  (( ${#names[@]} )) || return 0
+  ((${#names[@]})) || return 0
   printf '%s\n' "${names[@]}" | sort -u
 }
 
@@ -33,13 +36,16 @@ suit_cap_desc() {
 
 # suit list
 suit_list() {
-  (( $# == 0 )) || { echo "suit list: takes no arguments" >&2; return 2; }
+  (($# == 0)) || {
+    echo "suit list: takes no arguments" >&2
+    return 2
+  }
   suit_list_agents
   echo
   local name dir src desc
   local -a names=()
   mapfile -t names < <(suit_cap_names)
-  if (( ${#names[@]} == 0 )); then
+  if ((${#names[@]} == 0)); then
     echo "No capabilities found."
     suit_list_images
     return 0
@@ -62,7 +68,7 @@ suit_list_images() {
   while read -r repo size; do
     rest="${repo#"$SUIT_IMAGE_PREFIX"-}"
     [[ $rest != "$repo" && $rest != mix-* ]] || continue
-    if [[ $rest == base || $rest == proxy ]]; then       # not listed, but say if they are stale
+    if [[ $rest == base || $rest == proxy ]]; then # not listed, but say if they are stale
       why="$(suit_image_stale_reason "$repo")"
       if [[ -n $why ]]; then shared+="${shared:+, }$rest ($why)"; fi
       continue
@@ -74,18 +80,25 @@ suit_list_images() {
     else
       label="$agent (no capabilities)"
     fi
-    (( shown )) || { echo; echo "Built images (agent + capabilities)"; shown=1; }
+    ((shown)) || {
+      echo
+      echo "Built images (agent + capabilities)"
+      shown=1
+    }
 
     stale=""
     why="$(suit_image_stale_reason "$repo")"
-    if [[ -n $why ]]; then stale="  (stale: $why)"; anystale=1; fi
+    if [[ -n $why ]]; then
+      stale="  (stale: $why)"
+      anystale=1
+    fi
     printf '  %-34s %s%s\n' "$label" "$size" "$stale"
   done < <(engine images --format '{{.Repository}} {{.Size}}' 2>/dev/null | sort)
   if [[ -n $shared ]]; then
     echo
     echo "Stale shared images: $shared"
   fi
-  if (( anystale )) || [[ -n $shared ]]; then
+  if ((anystale)) || [[ -n $shared ]]; then
     echo "Rebuild stale images with: suit rebuild"
   fi
   return 0

@@ -33,21 +33,22 @@ suit_plan_read() {
   PLAN_agent="" PLAN_model="" PLAN_effort="" PLAN_capabilities="" PLAN_depends_on=""
   while IFS= read -r line; do
     if [[ $line == --- ]]; then
-      (( ++seen >= 2 )) && break
+      ((++seen >= 2)) && break
       continue
     fi
-    (( seen == 1 )) || continue
+    ((seen == 1)) || continue
     [[ $line == *:* ]] || continue
-    k="${line%%:*}"                      # "mode: ro  # x" -> "mode"
-    v="${line#*:}"                       #                -> " ro  # x"
-    v="${v%%[[:space:]]#*}"              # drop the comment -> " ro"
-    v="${v#"${v%%[![:space:]]*}"}"       # trim leading spaces
-    v="${v%"${v##*[![:space:]]}"}"       # trim trailing spaces
+    k="${line%%:*}"                # "mode: ro  # x" -> "mode"
+    v="${line#*:}"                 #                -> " ro  # x"
+    v="${v%%[[:space:]]#*}"        # drop the comment -> " ro"
+    v="${v#"${v%%[![:space:]]*}"}" # trim leading spaces
+    v="${v%"${v##*[![:space:]]}"}" # trim trailing spaces
     case "$k" in
-      status|project|mode|network|agent|model|effort|capabilities|depends_on)   # id: is informational: the file name is the id
-        printf -v "PLAN_$k" '%s' "$v" ;;
+      status | project | mode | network | agent | model | effort | capabilities | depends_on) # id: is informational: the file name is the id
+        printf -v "PLAN_$k" '%s' "$v"
+        ;;
     esac
-  done < "$1"
+  done <"$1"
 }
 
 # suit_plan_needs_approval   succeeds if the plan just read must be approved by you before it
@@ -68,7 +69,10 @@ suit_plan_file_ok() {
 suit_plan_dir_of() {
   local dir="${1:-${SUIT_DEFAULT_DIR:-.}}" real
   real="$(realpath -e -- "$dir" 2>/dev/null)" && [[ -d $real ]] ||
-    { echo "suit plan: '$dir' is not a directory" >&2; return 1; }
+    {
+      echo "suit plan: '$dir' is not a directory" >&2
+      return 1
+    }
   suit_project_remember "$real"
   suit_plans_dir "$real"
 }
@@ -81,7 +85,7 @@ suit_project_remember() {
   pdata="$SUIT_PROJECTS/$(suit_project_key "$1")"
   mkdir -p "$pdata"
   if [[ "$(cat "$pdata/root" 2>/dev/null)" != "$1" ]]; then
-    printf '%s\n' "$1" > "$pdata/root"
+    printf '%s\n' "$1" >"$pdata/root"
   fi
 }
 
@@ -90,7 +94,10 @@ suit_project_remember() {
 suit_plan_resolve() {
   local plans="$1" name="${2%.md}" g
   local -a hits=()
-  [[ -n $name ]] || { echo "suit plan: which plan? See: suit plan ls" >&2; return 2; }
+  [[ -n $name ]] || {
+    echo "suit plan: which plan? See: suit plan ls" >&2
+    return 2
+  }
   if suit_plan_file_ok "$plans/$name.md"; then
     printf '%s\n' "$plans/$name.md"
     return 0
@@ -100,8 +107,14 @@ suit_plan_resolve() {
   done
   case ${#hits[@]} in
     1) printf '%s\n' "${hits[0]}" ;;
-    0) echo "suit plan: no plan matches '$name'. See: suit plan ls all" >&2; return 1 ;;
-    *) echo "suit plan: '$name' matches ${#hits[@]} plans; be more precise" >&2; return 1 ;;
+    0)
+      echo "suit plan: no plan matches '$name'. See: suit plan ls all" >&2
+      return 1
+      ;;
+    *)
+      echo "suit plan: '$name' matches ${#hits[@]} plans; be more precise" >&2
+      return 1
+      ;;
   esac
 }
 
@@ -131,13 +144,19 @@ suit_plan_approved() {
 # Writes a new file next to it and moves it into place, so the file is never half written.
 suit_plan_set_status() {
   local f="$1" st="$2" tmp
-  suit_plan_is_status "$st" || { echo "suit plan: unknown status '$st'" >&2; return 2; }
-  suit_plan_file_ok "$f" || { echo "suit plan: not a plan file: $f" >&2; return 1; }
+  suit_plan_is_status "$st" || {
+    echo "suit plan: unknown status '$st'" >&2
+    return 2
+  }
+  suit_plan_file_ok "$f" || {
+    echo "suit plan: not a plan file: $f" >&2
+    return 1
+  }
   tmp="$(mktemp "$f.XXXXXX")"
   SUIT_CLEANUP+=("$tmp")
   awk -v st="$st" '/^---$/ && h < 2 { h++; print; next }
                    h == 1 && /^status:/ { print "status: " st; next }
-                   { print }' "$f" > "$tmp"
+                   { print }' "$f" >"$tmp"
   mv -- "$tmp" "$f"
 }
 
@@ -145,8 +164,8 @@ suit_plan_set_status() {
 suit_plan_check() {
   suit_plan_read "$1"
   [[ -n $PLAN_status ]] || echo "no status: line in the header"
-  case "${PLAN_mode:-ro}" in ro|rw) ;; *) echo "mode: must be ro or rw, not '$PLAN_mode'" ;; esac
-  case "${PLAN_network:-model}" in model|open|none) ;; *) echo "network: must be model, open or none, not '$PLAN_network'" ;; esac
+  case "${PLAN_mode:-ro}" in ro | rw) ;; *) echo "mode: must be ro or rw, not '$PLAN_mode'" ;; esac
+  case "${PLAN_network:-model}" in model | open | none) ;; *) echo "network: must be model, open or none, not '$PLAN_network'" ;; esac
   return 0
 }
 
@@ -154,22 +173,25 @@ suit_plan_check() {
 # (from review); without it, the file as it is now.
 suit_plan_approve_file() {
   local plans="$1" f="$2" hash="${3:-}" ad id problems
-  id="${f##*/}"; id="${id%.md}"
+  id="${f##*/}"
+  id="${id%.md}"
   problems="$(suit_plan_check "$f")"
   if [[ -n $problems ]]; then
     printf 'suit plan: %s not approved:\n%s\n' "$id" "$problems" | sed '2,$s/^/  /' >&2
     return 1
   fi
-  suit_plan_read "$f"      # the check ran in a subshell $(...): its PLAN_ values did not reach us
+  suit_plan_read "$f" # the check ran in a subshell $(...): its PLAN_ values did not reach us
   case "$PLAN_status" in
-    draft|queued|approved|failed|blocked) ;;
-    *) echo "suit plan: $id is '$PLAN_status'; only draft, queued, failed or blocked plans can be approved" >&2
-       return 1 ;;
+    draft | queued | approved | failed | blocked) ;;
+    *)
+      echo "suit plan: $id is '$PLAN_status'; only draft, queued, failed or blocked plans can be approved" >&2
+      return 1
+      ;;
   esac
   [[ -n $hash ]] || hash="$(suit_plan_hash "$f")"
   ad="$(suit_plan_approvals_dir "$plans")"
   mkdir -p "$ad"
-  printf '%s\n' "$hash" > "$ad/$id"
+  printf '%s\n' "$hash" >"$ad/$id"
   suit_plan_set_status "$f" approved
 }
 
@@ -185,22 +207,29 @@ suit_plan_approve() {
     return 0
   fi
 
-  want="${2:-queued}"; pat="${3:-}"
-  suit_plan_is_status "$want" || { echo "suit plan: unknown status '$want'" >&2; return 2; }
+  want="${2:-queued}"
+  pat="${3:-}"
+  suit_plan_is_status "$want" || {
+    echo "suit plan: unknown status '$want'" >&2
+    return 2
+  }
   for g in "$plans"/*.md; do
     suit_plan_file_ok "$g" || continue
     suit_plan_read "$g"
     [[ $PLAN_status == "$want" ]] || continue
     [[ -z $pat || ${g##*/} == *"$pat"* ]] || continue
     list+=("$g")
-    if suit_plan_needs_approval; then need=$(( need + 1 )); fi
+    if suit_plan_needs_approval; then need=$((need + 1)); fi
   done
-  if (( ${#list[@]} == 0 )); then
+  if ((${#list[@]} == 0)); then
     echo "no $want plans${pat:+ matching '$pat'}"
     return 0
   fi
   read -r -p "Approve ${#list[@]} $want plans ($need writable or with internet)? [y/N] " ans || ans=""
-  [[ $ans == [yY]* ]] || { echo "cancelled"; return 1; }
+  [[ $ans == [yY]* ]] || {
+    echo "cancelled"
+    return 1
+  }
   for g in "${list[@]}"; do
     if suit_plan_approve_file "$plans" "$g"; then echo "approved ${g##*/}"; fi
   done
@@ -220,7 +249,7 @@ suit_plan_review() {
     cat -- "$f"
   fi
   suit_plan_read "$f"
-  case "$PLAN_status" in draft|queued|failed|blocked) ;; *) return 0 ;; esac
+  case "$PLAN_status" in draft | queued | failed | blocked) ;; *) return 0 ;; esac
   read -r -p "Approve ${f##*/}? [y/N] " ans || ans=""
   [[ $ans == [yY]* ]] || return 0
   # The plans folder will be writable by agents: approve only the version you just read.
@@ -237,7 +266,7 @@ suit_plan_review() {
 # An empty MODEL (the agent's own default) is always allowed.
 suit_plan_model_allowed() {
   local var="SUIT_MODELS_$1" m
-  [[ -n $2 && -n ${!var:-} ]] || return 0         # ${!var}: the value of the variable named in var
+  [[ -n $2 && -n ${!var:-} ]] || return 0 # ${!var}: the value of the variable named in var
   for m in ${!var}; do
     [[ $m == "$2" ]] && return 0
   done
@@ -263,22 +292,31 @@ suit_plan_dep_status() {
 # since is reset to draft. Used by suit plan run and by the dispatcher.
 suit_plan_wait_reason() {
   local plans="$1" f="$2" id dep st deps
-  id="${f##*/}"; id="${id%.md}"
+  id="${f##*/}"
+  id="${id%.md}"
   suit_plan_read "$f"
   case "$PLAN_status" in
     queued)
       if suit_plan_needs_approval; then
         echo "needs your approval first (mode rw or network open): suit plan review $id"
         return 0
-      fi ;;
+      fi
+      ;;
     approved)
       if ! suit_plan_approved "$plans" "$f"; then
         suit_plan_set_status "$f" draft
         echo "changed after it was approved (or was never approved); reset to draft. Review it: suit plan review $id"
         return 0
-      fi ;;
-    in-progress) echo "is already running"; return 0 ;;
-    *) echo "is '$PLAN_status'; only queued or approved plans run"; return 0 ;;
+      fi
+      ;;
+    in-progress)
+      echo "is already running"
+      return 0
+      ;;
+    *)
+      echo "is '$PLAN_status'; only queued or approved plans run"
+      return 0
+      ;;
   esac
   deps="$PLAN_depends_on"
   for dep in ${deps//[\[\],]/ }; do
@@ -312,8 +350,9 @@ suit_plan_reconcile() {
     suit_plan_file_ok "$f" || continue
     suit_plan_read "$f"
     [[ $PLAN_status == in-progress ]] || continue
-    (( now - $(stat -c %Y -- "$f") >= min_age )) || continue
-    id="${f##*/}"; id="${id%.md}"
+    ((now - $(stat -c %Y -- "$f") >= min_age)) || continue
+    id="${f##*/}"
+    id="${id%.md}"
     suit_plan_alive "$id" && continue
     log="$(dirname "$plans")/logs/$id.log"
     mkdir -p "${log%/*}"
@@ -329,7 +368,7 @@ suit_plan_stop_id() {
   local plans="$1" id="$2" logs
   logs="$(dirname "$plans")/logs"
   mkdir -p "$logs"
-  : > "$logs/$id.stop"
+  : >"$logs/$id.stop"
   suit_engine_env
   engine stop -t 10 "$(suit_plan_container "$id")" >/dev/null
 }
@@ -338,10 +377,17 @@ suit_plan_stop_id() {
 suit_plan_stop() {
   local plans="$1" f id
   f="$(suit_plan_resolve "$plans" "${2:-}")" || return 1
-  id="${f##*/}"; id="${id%.md}"
+  id="${f##*/}"
+  id="${id%.md}"
   suit_plan_read "$f"
-  [[ $PLAN_status == in-progress ]] || { echo "suit plan: $id is not running (status: $PLAN_status)" >&2; return 1; }
-  suit_plan_alive "$id" || { echo "suit plan: $id has no container; the dispatcher will mark it failed" >&2; return 1; }
+  [[ $PLAN_status == in-progress ]] || {
+    echo "suit plan: $id is not running (status: $PLAN_status)" >&2
+    return 1
+  }
+  suit_plan_alive "$id" || {
+    echo "suit plan: $id has no container; the dispatcher will mark it failed" >&2
+    return 1
+  }
   suit_plan_stop_id "$plans" "$id"
   echo "stopped $id (it will be marked failed: stopped by user)"
 }
@@ -362,45 +408,66 @@ suit_plan_run() {
   local root="$1" plans="$2" f id why problems st proj real agent cap logs log lockfd rc=0 flag=-r
   local -a caps=() runargs=()
   f="$(suit_plan_resolve "$plans" "${3:-}")" || return 1
-  id="${f##*/}"; id="${id%.md}"
+  id="${f##*/}"
+  id="${id%.md}"
 
-  logs="$(dirname "$plans")/logs"        # next to plans/, never mounted into a container
+  logs="$(dirname "$plans")/logs" # next to plans/, never mounted into a container
   mkdir -p "$logs"
   log="$logs/$id.log"
 
   # Not now (status, approval, dependencies): say so and change nothing.
   why="$(suit_plan_wait_reason "$plans" "$f")"
-  [[ -z $why ]] || { echo "suit plan: $id $why" >&2; return 1; }
+  [[ -z $why ]] || {
+    echo "suit plan: $id $why" >&2
+    return 1
+  }
 
   # Cannot run as written: blocked, so the dispatcher does not retry it every few seconds.
   problems="$(suit_plan_check "$f")"
-  [[ -z $problems ]] || { suit_plan_block "$f" "$log" "invalid header: ${problems//$'\n'/; }"; return 1; }
+  [[ -z $problems ]] || {
+    suit_plan_block "$f" "$log" "invalid header: ${problems//$'\n'/; }"
+    return 1
+  }
   suit_plan_read "$f"
 
   agent="${PLAN_agent:-$SUIT_RUNNER}"
   if ! suit_plan_model_allowed "$agent" "$PLAN_model"; then
-    suit_plan_block "$f" "$log" "model '$PLAN_model' is not in SUIT_MODELS_$agent"; return 1
+    suit_plan_block "$f" "$log" "model '$PLAN_model' is not in SUIT_MODELS_$agent"
+    return 1
   fi
-  read -r -a caps <<< "$PLAN_capabilities"
+  read -r -a caps <<<"$PLAN_capabilities"
   for cap in "${caps[@]}"; do
     if [[ ! $cap =~ ^[a-z0-9_]+$ ]] || ! suit_cap_dir "$cap" >/dev/null; then
-      suit_plan_block "$f" "$log" "unknown capability '$cap' (see: suit list)"; return 1
+      suit_plan_block "$f" "$log" "unknown capability '$cap' (see: suit list)"
+      return 1
     fi
   done
 
   # project: is a folder inside the project root (usually "."), never an outside path.
   proj="${PLAN_project:-.}"
-  [[ $proj != /* && $proj != "~"* ]] || { suit_plan_block "$f" "$log" "project: must be relative"; return 1; }
+  [[ $proj != /* && $proj != "~"* ]] || {
+    suit_plan_block "$f" "$log" "project: must be relative"
+    return 1
+  }
   real="$(realpath -e -- "$root/$proj" 2>/dev/null)" && [[ -d $real ]] ||
-    { suit_plan_block "$f" "$log" "no folder '$proj' in $root"; return 1; }
+    {
+      suit_plan_block "$f" "$log" "no folder '$proj' in $root"
+      return 1
+    }
   [[ $real == "$root" || $real == "$root"/* ]] ||
-    { suit_plan_block "$f" "$log" "project '$proj' is outside $root"; return 1; }
+    {
+      suit_plan_block "$f" "$log" "project '$proj' is outside $root"
+      return 1
+    }
 
   # One writable plan per project at a time. flock holds the lock until this process ends.
   if [[ ${PLAN_mode:-ro} == rw ]]; then
     mkdir -p "$SUIT_GUARD/locks"
     exec {lockfd}>"$SUIT_GUARD/locks/$(basename "$(dirname "$plans")").lock"
-    flock -n "$lockfd" || { echo "suit plan: $id: another writable plan is running on this project" >&2; return 1; }
+    flock -n "$lockfd" || {
+      echo "suit plan: $id: another writable plan is running on this project" >&2
+      return 1
+    }
   fi
 
   [[ ${PLAN_mode:-ro} == rw ]] && flag=-w
@@ -410,7 +477,7 @@ suit_plan_run() {
   runargs+=("${caps[@]}" "$real"
     "Execute the plan in /plans/$id.md. Follow the plan rules in your instructions (\"Plans\"): when you stop, fill in its Results and set its status.")
 
-  rm -f -- "$logs/$id.stop"             # a stop request left over from an earlier run
+  rm -f -- "$logs/$id.stop" # a stop request left over from an earlier run
   suit_plan_set_status "$f" in-progress
   echo "$(date '+%F %T') $id: starting (${agent}${PLAN_model:+ $PLAN_model}, ${PLAN_mode:-ro}, network ${PLAN_network:-model}). Log: $log" | tee -a "$log"
 
@@ -424,7 +491,10 @@ suit_plan_run() {
   suit_run "${runargs[@]}" </dev/null >>"$log" 2>&1 || rc=$?
 
   st=""
-  if suit_plan_file_ok "$f"; then suit_plan_read "$f"; st="$PLAN_status"; fi
+  if suit_plan_file_ok "$f"; then
+    suit_plan_read "$f"
+    st="$PLAN_status"
+  fi
   if [[ $st == in-progress ]]; then
     suit_plan_set_status "$f" failed
     st="failed (the agent did not set a status)"
@@ -439,21 +509,27 @@ suit_plan_run() {
 suit_plan() {
   local dir="" sub plans root
   if [[ ${1:-} == -C ]]; then
-    (( $# >= 2 )) || { echo "suit plan: -C needs a directory" >&2; return 2; }
-    dir="$2"; shift 2
+    (($# >= 2)) || {
+      echo "suit plan: -C needs a directory" >&2
+      return 2
+    }
+    dir="$2"
+    shift 2
   fi
   sub="${1:-ls}"
-  (( $# )) && shift
+  (($#)) && shift
   case "$sub" in
-    ls|list) suit_plan_ls ${dir:+"$dir"} "$@" ;;
-    approve|review|archive|stop)
+    ls | list) suit_plan_ls ${dir:+"$dir"} "$@" ;;
+    approve | review | archive | stop)
       plans="$(suit_plan_dir_of "$dir")" || return 1
-      "suit_plan_$sub" "$plans" "$@" ;;
+      "suit_plan_$sub" "$plans" "$@"
+      ;;
     run)
       plans="$(suit_plan_dir_of "$dir")" || return 1
       root="$(realpath -e -- "${dir:-${SUIT_DEFAULT_DIR:-.}}")"
-      suit_plan_run "$root" "$plans" "$@" ;;
-    *) suit_plan_ls ${dir:+"$dir"} "$sub" "$@" ;;   # suit plan all, suit plan ~/proj queued
+      suit_plan_run "$root" "$plans" "$@"
+      ;;
+    *) suit_plan_ls ${dir:+"$dir"} "$sub" "$@" ;; # suit plan all, suit plan ~/proj queued
   esac
 }
 
@@ -464,7 +540,7 @@ suit_plan_ls() {
   local w=2 cols=0 avail s sum="" hid="" Y="" R="" m nt ag bad
   local -A st_of=() mode_of=() net_of=() agent_of=() deps_of=() appr_of=() valid_of=() bad_of=() alive_of=() count=()
   local -a ids=() rows=()
-  local datep='20[0-9][0-9]-[0-9][0-9]-[0-9][0-9]-'   # ids start with a date; hidden in the list
+  local datep='20[0-9][0-9]-[0-9][0-9]-[0-9][0-9]-' # ids start with a date; hidden in the list
 
   for a in "$@"; do
     if [[ $a == all ]] || suit_plan_is_status "$a"; then
@@ -472,13 +548,15 @@ suit_plan_ls() {
     elif [[ -z $dir ]]; then
       dir="$a"
     else
-      echo "usage: suit plan ls [dir] [all|<status>]" >&2; return 2
+      echo "usage: suit plan ls [dir] [all|<status>]" >&2
+      return 2
     fi
   done
   plans="$(suit_plan_dir_of "$dir")" || return 1
 
   if [[ -t 1 && -z ${NO_COLOR:-} ]]; then
-    Y=$'\e[1;33m'; R=$'\e[0m'
+    Y=$'\e[1;33m'
+    R=$'\e[0m'
     cols="$(tput cols 2>/dev/null || echo 0)"
   fi
 
@@ -488,14 +566,15 @@ suit_plan_ls() {
     bad="$(suit_plan_check "$f")"
     suit_plan_read "$f"
     [[ -n $PLAN_status ]] || continue
-    id="${f##*/}"; id="${id%.md}"
+    id="${f##*/}"
+    id="${id%.md}"
     ids+=("$id")
     st_of[$id]="$PLAN_status"
     mode_of[$id]="${PLAN_mode:-ro}"
     net_of[$id]="${PLAN_network:-model}"
     agent_of[$id]="${PLAN_agent:-$SUIT_RUNNER}"
     deps_of[$id]="$PLAN_depends_on"
-    bad_of[$id]="${bad%%$'\n'*}"        # first problem only
+    bad_of[$id]="${bad%%$'\n'*}" # first problem only
     appr_of[$id]=0
     if suit_plan_needs_approval; then appr_of[$id]=1; fi
     alive_of[$id]=1
@@ -505,59 +584,88 @@ suit_plan_ls() {
     fi
     valid_of[$id]=0
     if [[ $PLAN_status == approved ]] && suit_plan_approved "$plans" "$f"; then valid_of[$id]=1; fi
-    count[$PLAN_status]=$(( ${count[$PLAN_status]:-0} + 1 ))
+    count[$PLAN_status]=$((${count[$PLAN_status]:-0} + 1))
   done
 
   # 2. One row per plan: "priority|status|mode|net|agent|id|note|highlight"
   for id in "${ids[@]}"; do
     st="${st_of[$id]}"
     case "$filter" in
-      "")  [[ $st == draft || $st == "done" ]] && continue ;;
+      "") [[ $st == draft || $st == "done" ]] && continue ;;
       all) ;;
-      *)   [[ $st == "$filter" ]] || continue ;;
+      *) [[ $st == "$filter" ]] || continue ;;
     esac
     # shellcheck disable=SC2295  # $datep is a pattern on purpose: strip a leading date
     short="${id#$datep}"
-    (( ${#short} > w )) && w=${#short}
+    ((${#short} > w)) && w=${#short}
 
-    n=0; first=""                        # dependencies that are not done yet
+    n=0
+    first="" # dependencies that are not done yet
     for dep in ${deps_of[$id]//[\[\],]/ }; do
       [[ ${st_of[$dep]:-} == "done" ]] && continue
       [[ -z ${st_of[$dep]:-} && "$(suit_plan_dep_status "$plans" "$dep")" == "done" ]] && continue
-      n=$(( n + 1 ))
+      n=$((n + 1))
       # shellcheck disable=SC2295  # as above
-      (( n <= 3 )) && first+="${first:+, }${dep#$datep}"
+      ((n <= 3)) && first+="${first:+, }${dep#$datep}"
     done
 
-    flag=0; note=""
+    flag=0
+    note=""
     case "$st" in
       queued)
-        if (( appr_of[$id] )); then
-          prio=0; flag=1; note="NEEDS APPROVAL: suit plan approve $short"
+        if ((appr_of[$id])); then
+          prio=0
+          flag=1
+          note="NEEDS APPROVAL: suit plan approve $short"
         else
-          prio=3; note="runs automatically (read-only, no internet)"
-        fi ;;
+          prio=3
+          note="runs automatically (read-only, no internet)"
+        fi
+        ;;
       in-progress)
-        prio=1; note="running"
-        if (( ! alive_of[$id] )); then flag=1; note="interrupted? no container running (the dispatcher will set it to failed)"; fi ;;
+        prio=1
+        note="running"
+        if ((! alive_of[$id])); then
+          flag=1
+          note="interrupted? no container running (the dispatcher will set it to failed)"
+        fi
+        ;;
       approved)
-        if (( valid_of[$id] )); then
-          prio=2; note="approved, waiting for the dispatcher"
+        if ((valid_of[$id])); then
+          prio=2
+          note="approved, waiting for the dispatcher"
         else
-          prio=0; flag=1; note="CHANGED AFTER APPROVAL (or never approved): suit plan review $short"
-        fi ;;
-      failed)      prio=4; note="see the log and the plan's Results" ;;
-      blocked)     prio=5; note="see the plan's Results and its log" ;;
-      draft)       prio=6; note="draft, not requested" ;;
-      done)        prio=7 ;;
-      *)           prio=8; note="unknown status" ;;
+          prio=0
+          flag=1
+          note="CHANGED AFTER APPROVAL (or never approved): suit plan review $short"
+        fi
+        ;;
+      failed)
+        prio=4
+        note="see the log and the plan's Results"
+        ;;
+      blocked)
+        prio=5
+        note="see the plan's Results and its log"
+        ;;
+      draft)
+        prio=6
+        note="draft, not requested"
+        ;;
+      done) prio=7 ;;
+      *)
+        prio=8
+        note="unknown status"
+        ;;
     esac
     if [[ -n ${bad_of[$id]} && $st != "done" ]]; then
-      prio=0; flag=1; note="INVALID: ${bad_of[$id]}"
+      prio=0
+      flag=1
+      note="INVALID: ${bad_of[$id]}"
     fi
-    if [[ $st != "done" ]] && (( n )); then
+    if [[ $st != "done" ]] && ((n)); then
       note+="${note:+; }waiting on $first"
-      (( n > 3 )) && note+=" +$(( n - 3 )) more"
+      ((n > 3)) && note+=" +$((n - 3)) more"
     fi
     rows+=("$prio|$st|${mode_of[$id]}|${net_of[$id]}|${agent_of[$id]}|$short|$note|$flag")
   done
@@ -572,20 +680,20 @@ suit_plan_ls() {
   fi
   echo "${sum%   }"
 
-  if (( ${#rows[@]} )); then
-    (( w > 36 )) && w=36
+  if ((${#rows[@]})); then
+    ((w > 36)) && w=36
     printf '%-12s %-4s %-5s %-8s %-*s  %s\n' STATUS MODE NET AGENT "$w" ID NOTE
     while IFS='|' read -r prio st m nt ag short note flag; do
-      avail=$(( cols - 12 - 1 - 4 - 1 - 5 - 1 - 8 - 1 - w - 2 ))
-      if (( avail > 10 && ${#note} > avail )); then note="${note:0:avail-1}…"; fi
-      if (( flag )); then note="$Y$note$R"; fi
+      avail=$((cols - 12 - 1 - 4 - 1 - 5 - 1 - 8 - 1 - w - 2))
+      if ((avail > 10 && ${#note} > avail)); then note="${note:0:avail-1}…"; fi
+      if ((flag)); then note="$Y$note$R"; fi
       printf '%-12s %-4s %-5s %-8s %-*.*s  %s\n' "$st" "$m" "$nt" "$ag" "$w" "$w" "$short" "$note"
     done < <(printf '%s\n' "${rows[@]}" | sort -t'|' -k1,1n -k6,6)
   fi
 
   if [[ -z $filter ]]; then
     for s in draft "done"; do
-      if (( ${count[$s]:-0} )); then hid+="${count[$s]} $s, "; fi
+      if ((${count[$s]:-0})); then hid+="${count[$s]} $s, "; fi
     done
     if [[ -n $hid ]]; then echo "(hidden: ${hid%, }; see: suit plan ls all)"; fi
   fi
@@ -596,7 +704,7 @@ suit_plan_ls() {
 # an agent could plant one pointing at your files, and suit would move plans into them.
 suit_plan_archive_dir() {
   local a="$1/archive"
-  if [[ -L $a || ( -e $a && ! -d $a ) ]]; then
+  if [[ -L $a || (-e $a && ! -d $a) ]]; then
     echo "suit plan: $a is not a plain folder; not archiving" >&2
     return 1
   fi
@@ -609,16 +717,20 @@ suit_plan_archive_dir() {
 # approvals. They still count as done for depends_on. Undo: move a file back.
 suit_plan_archive() {
   local plans="$1" days="${2:-${SUIT_PLAN_ARCHIVE_DAYS:-14}}" arch ad f id cutoff moved=0
-  [[ $days =~ ^[0-9]+$ ]] || { echo "usage: suit plan archive [days]" >&2; return 2; }
+  [[ $days =~ ^[0-9]+$ ]] || {
+    echo "usage: suit plan archive [days]" >&2
+    return 2
+  }
   arch="$(suit_plan_archive_dir "$plans")" || return 1
   ad="$(suit_plan_approvals_dir "$plans")"
-  cutoff=$(( $(date +%s) - days * 86400 ))
+  cutoff=$(($(date +%s) - days * 86400))
   for f in "$plans"/*.md; do
     suit_plan_file_ok "$f" || continue
     suit_plan_read "$f"
     [[ $PLAN_status == "done" ]] || continue
-    (( $(stat -c %Y -- "$f") <= cutoff )) || continue        # %Y: last change, in seconds
-    id="${f##*/}"; id="${id%.md}"
+    (($(stat -c %Y -- "$f") <= cutoff)) || continue # %Y: last change, in seconds
+    id="${f##*/}"
+    id="${id%.md}"
     if [[ -e $arch/$id.md ]]; then
       echo "suit plan: $id is already in the archive; left in place" >&2
       continue
@@ -626,7 +738,7 @@ suit_plan_archive() {
     mv -- "$f" "$arch/$id.md"
     rm -f -- "$ad/$id"
     echo "archived $id"
-    moved=$(( moved + 1 ))
+    moved=$((moved + 1))
   done
   echo "$moved plan(s) archived (done, unchanged for $days days or more) into $arch"
 }

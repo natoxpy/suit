@@ -1,16 +1,16 @@
 # util.sh: small helpers.
 
 # Things to remove when suit exits. Add with: SUIT_CLEANUP+=("$dir")
-SUIT_CLEANUP=()              # temp folders
-SUIT_CLEANUP_CONTAINERS=()   # helper containers (the network proxy)
+SUIT_CLEANUP=()            # temp folders
+SUIT_CLEANUP_CONTAINERS=() # helper containers (the network proxy)
 
 # suit_cleanup   removes everything listed above. bin/suit runs it on EXIT (see its trap).
 # Containers go first: they may still use files in the temp folders.
 suit_cleanup() {
-  if (( ${#SUIT_CLEANUP_CONTAINERS[@]} )); then
+  if ((${#SUIT_CLEANUP_CONTAINERS[@]})); then
     engine rm -f -t 0 "${SUIT_CLEANUP_CONTAINERS[@]}" >/dev/null 2>&1 || true
   fi
-  if (( ${#SUIT_CLEANUP[@]} )); then
+  if ((${#SUIT_CLEANUP[@]})); then
     rm -rf -- "${SUIT_CLEANUP[@]}"
   fi
 }
