@@ -325,6 +325,8 @@ suit_dispatch_status() {
     echo "$line $t"
     line="           "
   done < <(suit_hold_usage_lines)
+  t="$(suit_hold_spend_summary)"
+  if [[ -n $t ]]; then echo "spend:      today (as the agents report it): $t"; fi
 
   while read -r root; do
     [[ -d $root ]] || continue

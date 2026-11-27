@@ -37,6 +37,8 @@ runner_model_args() {
 # runner_usage < LOG   reads a plan run's log and prints, for hold.sh:
 #   window <name> <utilization> <reset epoch>   each usage window it reports (0.63 = 63% used)
 #   rejected <limit type> <reset epoch>         each usage limit that refused the agent
+#   cost <usd>                                  the run's cost (its result line's total_cost_usd;
+#                                               on a subscription, what it would have cost)
 # Claude logs a rate_limit_event line like this one (one line, shortened here):
 #   {"type":"rate_limit_event","rate_limit_info":{"status":"allowed","resetsAt":1795771200,
 #    "rateLimitType":"five_hour","unifiedWindows":{"five_hour":{"utilization":0.63,
@@ -46,6 +48,10 @@ runner_model_args() {
 runner_usage() {
   local line uw='"unifiedWindows":{' cc='}}' top wins name body util reset
   while IFS= read -r line; do
+    if [[ $line == '{"type":"result"'* && $line =~ \"total_cost_usd\":([0-9][0-9.eE+-]*) ]]; then
+      echo "cost ${BASH_REMATCH[1]}"
+      continue
+    fi
     [[ $line == *'"type":"rate_limit_event"'* ]] || continue
     # Split off the windows: they hold "status" and "resetsAt" keys of their own.
     top="$line" wins=""
@@ -73,6 +79,12 @@ runner_usage() {
     done
   done
   return 0
+}
+
+# runner_budget_args USD   fills RUNNER_BUDGET_ARGS: a plan's budget: (claude stops the run
+# when it has cost that much)
+runner_budget_args() {
+  RUNNER_BUDGET_ARGS+=(--max-budget-usd "$1")
 }
 
 # Called before launch. $1 is a private per-run folder (removed afterwards).

@@ -36,7 +36,8 @@ suit_load_runner() {
   # shellcheck disable=SC2034
   RUNNER_HOSTS=()            # optional in runner.sh: hosts the agent needs in network mode 'model'
   unset -f runner_model_args # optional in runner.sh: turns -m/-e into agent flags
-  unset -f runner_usage      # optional in runner.sh: reads a plan log for usage limits (hold.sh)
+  unset -f runner_usage      # optional in runner.sh: reads a plan log for usage limits and cost (hold.sh)
+  unset -f runner_budget_args # optional in runner.sh: turns a plan's budget: into agent flags
   RUNNER_PLAN_FLAGS=()
   RUNNER_CREDENTIALS=() # optional in runner.sh: login files, relative to $SUIT_AGENTS/<runner>       # optional in runner.sh: extra flags for plan runs (no prompts)
   # shellcheck disable=SC1090
@@ -258,6 +259,12 @@ suit_run() {
     fi
     # A plan run (suit plan run) has nobody to answer permission prompts.
     if [[ -n ${SUIT_PLAN_ID:-} ]]; then cmd+=("${RUNNER_PLAN_FLAGS[@]}"); fi
+    # A plan's budget: (suit plan run checked that the runner takes one).
+    if [[ -n ${SUIT_PLAN_BUDGET:-} ]]; then
+      RUNNER_BUDGET_ARGS=()
+      runner_budget_args "$SUIT_PLAN_BUDGET" || return 1
+      cmd+=("${RUNNER_BUDGET_ARGS[@]}")
+    fi
   fi
   [[ -n "${SUIT_NAME:-}" ]] && extra+=(--name "$SUIT_NAME")
 

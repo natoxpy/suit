@@ -327,3 +327,143 @@ test_a_refusal_is_not_turned_into_a_near_limit_hold() {
   run suit dispatch status
   assert_contains "$OUT" "usage:      claude  five_hour 100%" "a refused run still records its usage"
 }
+
+# ---------------------------------------------------------------- spending and budgets
+
+# cost_file FILE COST...   writes opencode events: one step_finish per COST
+cost_file() {
+  local f="$1" c
+  shift
+  : >"$f"
+  for c in "$@"; do
+    printf '{"type":"step_finish","sessionID":"s1","part":{"type":"step-finish","reason":"stop","cost":%s,"tokens":{"input":1,"output":1}}}\n' "$c" >>"$f"
+  done
+}
+
+# spend_log   prints spend.log
+spend_log() { cat "$XDG_DATA_HOME/suit/logs/spend.log" 2>/dev/null; }
+
+test_runners_report_costs() {
+  load_suit
+  suit_load_runner claude
+  assert_eq "cost 0.1142866" "$(grep '^cost' < <(runner_usage <"$FIX/claude-plan.jsonl"))" "claude"
+  suit_load_runner opencode
+  assert_eq "cost 0"$'\n'"cost 0" "$(runner_usage <"$FIX/opencode-plan.jsonl")" "opencode's real (local) run"
+  cost_file "$T/ev" 0.25 1.5e-01
+  assert_eq "cost 0.25"$'\n'"cost 1.5e-01" "$(runner_usage <"$T/ev")" "opencode, exponent too"
+}
+
+test_every_run_goes_to_the_spend_log() {
+  setup_project
+  mkplan "$PL" a agent=claude
+  FAKE_EVENTS="$FIX/claude-plan.jsonl" suit plan -C "$P" run a >/dev/null
+  mkplan "$PL" b model=local/q
+  FAKE_EVENTS="$FIX/opencode-plan.jsonl" suit plan -C "$P" run b >/dev/null
+  local key
+  key="$(basename "$(dirname "$PL")")"
+  assert_contains "$(spend_log)" " claude $key/a 0.1143"
+  assert_contains "$(spend_log)" " opencode/local $key/b 0.0000"
+  run suit dispatch status
+  assert_contains "$OUT" 'spend:      today (as the agents report it): claude $0.11, opencode/local $0.00'
+}
+
+test_spend_log_is_trimmed() {
+  load_suit
+  SUIT_SPEND_KEEP=5
+  local i
+  for i in 1 2 3 4 5 6 7; do suit_hold_spend claude "k/p$i" "cost 0.01" >/dev/null; done
+  assert_eq 5 "$(spend_log | wc -l)" "lines kept"
+  assert_contains "$(spend_log | tail -n 1)" "k/p7"
+}
+
+test_provider_budget_holds_that_provider_until_midnight() {
+  setup_project
+  echo "SUIT_DAILY_BUDGET_opencode_paid=0.30" >>"$XDG_CONFIG_HOME/suit/suit.env"
+  cost_file "$T/ev" 0.125 0.125
+  mkplan "$PL" a model=paid/m
+  mkplan "$PL" b model=paid/m
+  mkplan "$PL" c model=paid/m
+  mkplan "$PL" local model=local/q
+  FAKE_EVENTS="$T/ev" suit plan -C "$P" run a >/dev/null
+  [[ ! -e $H/opencode+paid ]] || fail "\$0.25 is below the \$0.30 budget"
+  run env FAKE_EVENTS="$T/ev" "$SUIT" plan -C "$P" run b
+  assert_contains "$OUT" 'opencode/paid is held until midnight: spent $0.5000 today, its budget is $0.30 (SUIT_DAILY_BUDGET_opencode_paid)'
+  assert_file_has "$H/opencode+paid" "kind=budget"
+  assert_file_has "$H/opencode+paid" "until=$(date -d 'tomorrow 00:00' +%s)"
+  run suit plan -C "$P" run c
+  assert_rc 1
+  run env FAKE_EVENTS="$T/ev" "$SUIT" plan -C "$P" run local
+  assert_rc 0
+  run suit dispatch status
+  assert_contains "$OUT" 'opencode/paid $0.50 of $0.30'
+}
+
+test_agent_budget_counts_every_provider() {
+  setup_project
+  echo "SUIT_DAILY_BUDGET_opencode=0.40" >>"$XDG_CONFIG_HOME/suit/suit.env"
+  cost_file "$T/ev" 0.25
+  mkplan "$PL" a model=one/m
+  mkplan "$PL" b model=two/m
+  mkplan "$PL" c model=three/m
+  FAKE_EVENTS="$T/ev" suit plan -C "$P" run a >/dev/null
+  run env FAKE_EVENTS="$T/ev" "$SUIT" plan -C "$P" run b
+  assert_contains "$OUT" 'opencode is held until midnight: spent $0.5000 today'
+  run suit plan -C "$P" run c
+  assert_rc 1
+  assert_contains "$OUT" "opencode is held"
+  run suit dispatch status
+  assert_contains "$OUT" 'opencode (all) $0.50 of $0.40'
+}
+
+test_yesterdays_spending_does_not_count() {
+  setup_project
+  echo "SUIT_DAILY_BUDGET_claude=1" >>"$XDG_CONFIG_HOME/suit/suit.env"
+  mkdir -p "$XDG_DATA_HOME/suit/logs"
+  echo "$(date -d yesterday +%F) 12:00:00 claude k/old 5.0000" >"$XDG_DATA_HOME/suit/logs/spend.log"
+  mkplan "$PL" a agent=claude
+  FAKE_EVENTS="$FIX/claude-plan.jsonl" suit plan -C "$P" run a >/dev/null
+  [[ ! -e $H/claude ]] || fail "yesterday's \$5 must not count today"
+}
+
+test_budget_field_reaches_claude() {
+  setup_project
+  mkplan "$PL" a agent=claude budget=0.50
+  run suit plan -C "$P" run a
+  assert_rc 0
+  assert_contains "$(agent_call)" "--max-budget-usd 0.50"
+  mkplan "$PL" b agent=claude
+  suit plan -C "$P" run b >/dev/null
+  assert_not_contains "$(agent_call)" "--max-budget-usd" "a plan without budget:"
+}
+
+test_budget_field_is_blocked_for_opencode_and_checked() {
+  setup_project
+  mkplan "$PL" a budget=1
+  run suit plan -C "$P" run a
+  assert_rc 1
+  assert_contains "$OUT" "blocked: agent 'opencode' cannot cap a plan's cost (budget:)"
+  assert_eq blocked "$(status_of "$PL/a.md")" "opencode with budget:"
+  mkplan "$PL" b agent=claude budget=lots
+  run suit plan -C "$P" run b
+  assert_contains "$OUT" "budget: must be dollars like 0.50 or 2, not 'lots'"
+  assert_eq blocked "$(status_of "$PL/b.md")" "invalid budget:"
+}
+
+test_plan_stopped_by_its_budget_fails_without_counting_as_a_failure() {
+  setup_project
+  echo "SUIT_FAIL_HOLD_AFTER=1" >>"$XDG_CONFIG_HOME/suit/suit.env"
+  mkplan "$PL" a agent=claude budget=0.10
+  run env FAKE_AGENT=none FAKE_EVENTS="$FIX/claude-plan.jsonl" "$SUIT" plan -C "$P" run a
+  assert_contains "$OUT" 'status failed (plan budget of $0.10 used up: it cost $0.1143)'
+  [[ ! -e $H/claude ]] || fail "a plan stopped by its own budget must not hold claude"
+}
+
+test_doctor_warns_about_a_bad_budget() {
+  setup_project
+  echo "SUIT_DAILY_BUDGET_claude=lots" >>"$XDG_CONFIG_HOME/suit/suit.env"
+  run suit doctor
+  assert_contains "$OUT" "warn suit.env: SUIT_DAILY_BUDGET_claude must be dollars like 2.00, not 'lots' (ignored)"
+  mkplan "$PL" a agent=claude
+  run env FAKE_EVENTS="$FIX/claude-plan.jsonl" "$SUIT" plan -C "$P" run a
+  assert_contains "$OUT" "SUIT_DAILY_BUDGET_claude must be dollars like 2.00, not 'lots'; ignored"
+}

@@ -155,8 +155,16 @@ writable plan runs per project at a time.
   The plan itself ends normally. `1` = hold only when refused. suit sees the figures only when a
   plan runs, so your own use shows up at the next plan.
 
-`suit dispatch status` lists holds, the plans they failed, and each agent's usage windows as of
-its last plan; a plan run by hand while its agent is held waits too.
+- Today's spending at `SUIT_DAILY_BUDGET_<agent>` or `SUIT_DAILY_BUDGET_<agent>_<provider>`
+  (dollars): held until midnight. Costs are what the agents report (claude's is notional on a
+  subscription; opencode's is its own estimate, 0 for local models). Every run's cost goes to
+  `~/.local/share/suit/logs/spend.log`. A running plan finishes, so a budget can be passed by one plan.
+
+`suit dispatch status` lists holds, the plans they failed, each agent's usage windows as of its
+last plan, and today's spending; a plan run by hand while its agent is held waits too.
+
+A plan can cap its own cost with `budget: 0.50` in its header (claude only: `--max-budget-usd`;
+blocked for opencode, which has no such flag). A plan stopped by it becomes failed.
 
 ## Files
 

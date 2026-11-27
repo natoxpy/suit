@@ -1,8 +1,9 @@
 # hold.sh: holds, so the dispatcher stops starting plans for an agent that cannot work right now
 # (out of usage, out of credits, model server down). A hold is a file in guard/dispatch/hold/:
 #   key=claude                     who is held: an agent, or agent/provider (see suit_hold_key)
-#   kind=limit|near-limit|failures refused by a usage limit, a usage window at SUIT_LIMIT_PAUSE_AT,
-#                                  or plans failing in a row
+#   kind=limit|near-limit|failures|budget   refused by a usage limit, a usage window at
+#                                  SUIT_LIMIT_PAUSE_AT, plans failing in a row, or today's
+#                                  spending at its SUIT_DAILY_BUDGET_*
 #   until=1795771200               epoch; once past, plans start again
 #   minutes=30                     how long a failures hold lasted (doubles if the next plan fails too)
 #   reason=usage limit (five_hour)
@@ -18,7 +19,10 @@
 #                      SUIT_FAIL_HOLD_MINUTES  the first hold's length
 #                      SUIT_LIMIT_PAUSE_AT     hold when a usage window is this full (0.9 = 90%);
 #                                              SUIT_LIMIT_PAUSE_AT_<agent> for one agent
+#                      SUIT_DAILY_BUDGET_<agent>[_<provider>]   dollars per day (see suit_hold_spend)
 # (defaults in paths.sh)
+# Every plan run's cost goes to $SUIT_DATA/logs/spend.log, one line each, trimmed to its last
+# 10000 lines: "2026-11-27 14:05:00 opencode/anthropic <project key>/<plan id> 0.4120".
 
 SUIT_HOLD_MAX_MINUTES=480 # a failures hold doubles up to 8 hours
 
@@ -120,7 +124,7 @@ suit_hold_pause_at() {
 # (WINDOWS: "window NAME UTILIZATION RESET" lines from runner_usage) for `suit dispatch status`
 # and, if CHECK is 1, holds KEY until the latest reset of the windows at or above AGENT's
 # SUIT_LIMIT_PAUSE_AT. A longer hold already there is kept. Prints what it did.
-suit_hold_usage() {
+suit_hold_usage() ( # a subshell: the lock is let go when it returns
   local key="$1" agent="$2" plan="$3" check="$4" windows="$5"
   local dir f now at w name util reset pct until=0 why="" lockfd
   local -A last=() hold=()
@@ -159,13 +163,13 @@ suit_hold_usage() {
   if [[ ${hold[until]:-} =~ ^[0-9]+$ ]] && ((hold[until] >= until)); then return 0; fi
   suit_hold_write "$key" near-limit "$until" "${hold[minutes]:-0}" "$why, pause at $at%" "${hold[plans]:-}"
   echo "$key is held until $(suit_hold_time "$until"): $why (SUIT_LIMIT_PAUSE_AT: $at%)"
-}
+)
 
 # suit_hold_after_run KEY OUTCOME PLANFILE [LIMIT_TYPE RESET]   updates holds after a plan run.
 # OUTCOME: limit (the agent was refused by a usage limit; PLANFILE is given only if the plan
 # became failed), nostatus (it ended without setting a status), ok (anything else).
 # Prints what it did, for the plan's log. One run at a time (flock): plans can end together.
-suit_hold_after_run() {
+suit_hold_after_run() ( # a subshell: the lock is let go when it returns
   local key="$1" outcome="$2" plan="${3:-}" ltype="${4:-}" reset="${5:-}"
   local dir f streakf now after minutes lockfd n until plans
   local -A hold=()
@@ -223,7 +227,7 @@ suit_hold_after_run() {
       ;;
   esac
   return 0
-}
+)
 
 # suit_hold_list   prints one line per hold file: "KEY|STATE|UNTIL|REASON|PLANS"
 # (STATE: held, or expired = waiting for the next plan to show whether it works again)
@@ -239,6 +243,97 @@ suit_hold_list() {
     printf '%s|%s|%s|%s|%s\n' "${hold[key]:-?}" "$st" "${hold[until]:-}" "${hold[reason]:-}" "${hold[plans]:-}"
   done
   return 0
+}
+
+SUIT_SPEND_KEEP=10000 # lines kept in spend.log
+
+suit_hold_spend_log() { printf '%s/logs/spend.log\n' "$SUIT_DATA"; }
+
+# suit_hold_spent KEY [agent]   prints today's spending of KEY from spend.log ("0.4120"). With
+# "agent", KEY is an agent and every provider of it counts (opencode, opencode/anthropic, ...).
+# awk, because bash has no decimals.
+suit_hold_spent() {
+  local f
+  f="$(suit_hold_spend_log)"
+  if [[ ! -f $f ]]; then
+    echo 0.0000
+    return 0
+  fi
+  awk -v d="$(date +%F)" -v k="$1" -v all="${2:-}" \
+    '$1 == d && ($3 == k || (all != "" && index($3, k "/") == 1)) { s += $5 }
+     END { printf "%.4f\n", s }' "$f"
+}
+
+# suit_hold_budget_var KEY   prints the name of KEY's budget setting: SUIT_DAILY_BUDGET_claude,
+# SUIT_DAILY_BUDGET_opencode_anthropic (characters other than letters, digits and _ become _)
+suit_hold_budget_var() {
+  local k="${1//\//_}"
+  printf 'SUIT_DAILY_BUDGET_%s\n' "${k//[^a-zA-Z0-9_]/_}"
+}
+
+# suit_hold_spend KEY LABEL COSTS   records a run's cost and holds what went over its budget.
+# COSTS: "cost <usd>" lines from runner_usage (added up). LABEL: <project key>/<plan id>.
+# SUIT_DAILY_BUDGET_<agent>_<provider> counts that key only; SUIT_DAILY_BUDGET_<agent> counts
+# every provider of the agent and holds the whole agent. Reaching one holds until midnight
+# (a longer hold already there is kept). Prints what it did.
+suit_hold_spend() ( # a subshell: the lock is let go when it returns
+  local key="$1" label="$2" costs="$3" log total agent k var b spent until lockfd f
+  local -a keys=()
+  local -A hold=()
+  total="$(awk '$1 == "cost" && $2 ~ /^[0-9]/ { s += $2 } END { printf "%.4f\n", s }' <<<"$costs")"
+  log="$(suit_hold_spend_log)"
+  mkdir -p "${log%/*}" "$(suit_hold_dir)"
+  exec {lockfd}>"$(suit_hold_dir)/.lock"
+  flock "$lockfd"
+  echo "$(date '+%F %T') $key $label $total" >>"$log"
+  if (($(wc -l <"$log") > SUIT_SPEND_KEEP)); then
+    tail -n "$SUIT_SPEND_KEEP" -- "$log" >"$log.new" && mv -- "$log.new" "$log"
+  fi
+
+  agent="${key%%/*}"
+  keys=("$key")
+  [[ $key == "$agent" ]] || keys+=("$agent") # opencode/anthropic: its own budget, then opencode's
+  for k in "${keys[@]}"; do
+    var="$(suit_hold_budget_var "$k")"
+    b="${!var:-}"
+    [[ -n $b ]] || continue
+    if [[ ! $b =~ ^[0-9]+(\.[0-9]+)?$ ]]; then
+      echo "suit: $var must be dollars like 2.00, not '$b'; ignored"
+      continue
+    fi
+    if [[ $k == "$agent" ]]; then spent="$(suit_hold_spent "$k" agent)"; else spent="$(suit_hold_spent "$k")"; fi
+    awk -v s="$spent" -v b="$b" 'BEGIN { exit !(s >= b) }' || continue
+    until="$(date -d 'tomorrow 00:00' +%s)"
+    f="$(suit_hold_file "$k")"
+    suit_hold_read "$f" || true
+    if [[ ${hold[until]:-} =~ ^[0-9]+$ ]] && ((hold[until] >= until)); then continue; fi
+    suit_hold_write "$k" budget "$until" "${hold[minutes]:-0}" "spent \$$spent today, $var=$b" "${hold[plans]:-}"
+    echo "$k is held until midnight: spent \$$spent today, its budget is \$$b ($var)"
+  done
+  return 0
+)
+
+# suit_hold_spend_summary   prints today's spending per key, for `suit dispatch status`:
+#   claude $3.20, opencode/anthropic $0.41 of $2.00
+suit_hold_spend_summary() {
+  local f k spent var out=""
+  local -A agents=()
+  f="$(suit_hold_spend_log)"
+  [[ -f $f ]] || return 0
+  while read -r k; do
+    spent="$(suit_hold_spent "$k")"
+    var="$(suit_hold_budget_var "$k")"
+    out="${out:+$out, }$k \$${spent%??}${!var:+ of \$${!var}}" # 0.4120 -> 0.41
+    [[ $k == */* ]] && agents[${k%%/*}]=1
+  done < <(awk -v d="$(date +%F)" '$1 == d { print $3 }' "$f" | sort -u)
+  # An agent-wide budget over several providers: its total too.
+  for k in "${!agents[@]}"; do
+    var="$(suit_hold_budget_var "$k")"
+    [[ -n ${!var:-} ]] || continue
+    spent="$(suit_hold_spent "$k" agent)"
+    out="$out, $k (all) \$${spent%??} of \$${!var}"
+  done
+  if [[ -n $out ]]; then echo "$out"; fi
 }
 
 # suit_hold_usage_lines   prints one line per agent with usage figures, for `suit dispatch status`:
@@ -272,7 +367,7 @@ suit_hold_usage_lines() {
 # suit_hold_release KEY [--requeue]   ends KEY's hold now. --requeue also sets the plans that
 # failed because of it (and are still failed) back to queued, or approved if their approval
 # still holds.
-suit_hold_release() {
+suit_hold_release() ( # a subshell: the lock is let go when it returns
   local key="${1:-}" requeue=0 f p n=0 lockfd
   local -A hold=()
   case "${2:-}" in
@@ -307,4 +402,4 @@ suit_hold_release() {
     n=$((n + 1))
   done
   echo "$n plan(s) back to queued"
-}
+)

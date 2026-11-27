@@ -369,6 +369,9 @@ suit_doctor_plans() {
     seen[$a]=1
     suit_warn "suit.env: ${a#suit: }"
   done < <(suit_runners)
+  while read -r t; do # daily budgets are dollars
+    [[ ${!t} =~ ^[0-9]+(\.[0-9]+)?$ ]] || suit_warn "suit.env: $t must be dollars like 2.00, not '${!t}' (ignored)"
+  done < <(compgen -v SUIT_DAILY_BUDGET_ || true)
   if command -v systemctl >/dev/null 2>&1 && systemctl --user cat suit-dispatch >/dev/null 2>&1; then
     suit_ok "service suit-dispatch: $(systemctl --user is-enabled suit-dispatch 2>/dev/null || true), $(systemctl --user is-active suit-dispatch 2>/dev/null || true)"
   else

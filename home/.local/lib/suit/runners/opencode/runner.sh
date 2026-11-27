@@ -33,6 +33,19 @@ runner_model_args() {
   RUNNER_MODEL_ARGS+=(--model "$model${effort:+#$effort}")
 }
 
+# runner_usage < LOG   reads a plan run's log and prints "cost <usd>" for each step (see
+# hold.sh): opencode's step_finish events carry the step's cost. It is opencode's estimate from
+# its own price table (0 for local models), not your provider's bill; opencode cannot tell how
+# much credit is left. opencode has no usage windows and no budget flag.
+runner_usage() {
+  local line
+  while IFS= read -r line; do
+    [[ $line == '{"type":"step_finish"'* && $line =~ \"cost\":([0-9][0-9.eE+-]*) ]] || continue
+    echo "cost ${BASH_REMATCH[1]}"
+  done
+  return 0
+}
+
 # Called before launch. $1 is a private per-run folder (removed afterwards).
 # Adds to RUNNER_MOUNTS (state folders through suit_state_mount). May write files into $1.
 runner_prepare() {

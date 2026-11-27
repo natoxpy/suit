@@ -31,7 +31,7 @@ suit_plan_is_status() {
 suit_plan_read() {
   local line k v seen=0
   PLAN_status="" PLAN_project="" PLAN_mode="" PLAN_network=""
-  PLAN_agent="" PLAN_model="" PLAN_effort="" PLAN_capabilities="" PLAN_depends_on=""
+  PLAN_agent="" PLAN_model="" PLAN_effort="" PLAN_capabilities="" PLAN_depends_on="" PLAN_budget=""
   while IFS= read -r line; do
     if [[ $line == --- ]]; then
       ((++seen >= 2)) && break
@@ -45,7 +45,7 @@ suit_plan_read() {
     v="${v#"${v%%[![:space:]]*}"}" # trim leading spaces
     v="${v%"${v##*[![:space:]]}"}" # trim trailing spaces
     case "$k" in
-      status | project | mode | network | agent | model | effort | capabilities | depends_on) # id: is informational: the file name is the id
+      status | project | mode | network | agent | model | effort | capabilities | depends_on | budget) # id: is informational: the file name is the id
         printf -v "PLAN_$k" '%s' "$v"
         ;;
     esac
@@ -167,6 +167,9 @@ suit_plan_check() {
   [[ -n $PLAN_status ]] || echo "no status: line in the header"
   case "${PLAN_mode:-ro}" in ro | rw) ;; *) echo "mode: must be ro or rw, not '$PLAN_mode'" ;; esac
   case "${PLAN_network:-model}" in model | open | none) ;; *) echo "network: must be model, open or none, not '$PLAN_network'" ;; esac
+  if [[ -n $PLAN_budget && ! $PLAN_budget =~ ^[0-9]+(\.[0-9]+)?$ ]]; then
+    echo "budget: must be dollars like 0.50 or 2, not '$PLAN_budget'"
+  fi
   return 0
 }
 
@@ -420,7 +423,7 @@ suit_plan_block() {
 # the plan's Results and status; if it stops without doing so, the plan is marked failed.
 suit_plan_run() {
   local root="$1" plans="$2" f id why problems st proj real agent cap logs log lockfd rc=0 flag=-r
-  local model off usage limit ltype reset holdkey outcome holdplan last line windows _
+  local model budget off usage limit ltype reset holdkey outcome holdplan last line windows costs cost _
   local -a caps=() runargs=()
   f="$(suit_plan_resolve "$plans" "${3:-}")" || return 1
   id="${f##*/}"
@@ -459,6 +462,10 @@ suit_plan_run() {
       declare -F runner_model_args >/dev/null || { echo "agent '$agent' takes no model: or effort:"; exit 1; }
       RUNNER_MODEL_ARGS=()
       runner_model_args headless "$PLAN_model" "$PLAN_effort" 2>&1 >/dev/null || exit 1
+    fi
+    if [[ -n $PLAN_budget ]] && ! declare -F runner_budget_args >/dev/null; then
+      echo "agent '$agent' cannot cap a plan's cost (budget:); remove it, or use claude"
+      exit 1
     fi
   )"; then
     suit_plan_block "$f" "$log" "${why#suit*: }"
@@ -513,16 +520,16 @@ suit_plan_run() {
   # These locals are seen by suit_run (bash passes a caller's locals down), so no subshell is
   # needed and suit's cleanup still removes the proxy and temp folders.
   # shellcheck disable=SC2034  # read by suit_run, not here
-  local SUIT_HEADLESS=1 SUIT_PLAN_ID="$id" SUIT_PLANS_DIR="$plans"
+  local SUIT_HEADLESS=1 SUIT_PLAN_ID="$id" SUIT_PLANS_DIR="$plans" SUIT_PLAN_BUDGET="$PLAN_budget"
   local SUIT_NAME
   # shellcheck disable=SC2034  # read by suit_run too
   SUIT_NAME="$(suit_plan_container "$id")"
-  model="$PLAN_model" # the agent may edit the header; holds go by what was run
+  model="$PLAN_model" budget="$PLAN_budget" # the agent may edit the header; go by what was run
   off="$(stat -c %s -- "$log")" # this run's events start here; earlier runs are above
   suit_run "${runargs[@]}" </dev/null >>"$log" 2>&1 || rc=$?
 
-  # Was the agent refused by a usage limit? Its runner reads this run's part of the log
-  # (runner_usage, optional) and prints "rejected <limit type> <reset epoch>" lines.
+  # What the agent's log says about usage limits and cost. Its runner reads this run's part of
+  # the log (runner_usage, optional) and prints "rejected ...", "window ..." and "cost ..." lines.
   usage="$(
     suit_load_runner "$agent" >/dev/null 2>&1 || exit 0
     declare -F runner_usage >/dev/null || exit 0
@@ -531,6 +538,8 @@ suit_plan_run() {
   limit="$(grep -m 1 '^rejected ' <<<"$usage" || true)"
   read -r _ ltype reset <<<"$limit" || true
   holdkey="$(suit_hold_key "$agent" "$model")"
+  costs="$(grep '^cost ' <<<"$usage" || true)"
+  cost="$(awk '{ s += $2 } END { printf "%.4f\n", s }' <<<"$costs")"
 
   st=""
   if suit_plan_file_ok "$f"; then
@@ -560,6 +569,11 @@ suit_plan_run() {
         suit_plan_read "$f"
         st="$PLAN_status (usage limit: back in line)"
       fi
+    elif [[ -n $budget ]] && awk -v c="$cost" -v b="$budget" 'BEGIN { exit !(c >= b) }'; then
+      # Stopped by its own budget: (the agent ended the run there). The agent works fine.
+      suit_plan_set_status "$f" failed
+      st="failed (plan budget of \$$budget used up: it cost \$$cost)"
+      outcome=""
     else
       outcome=nostatus
       suit_plan_set_status "$f" failed
@@ -586,6 +600,12 @@ suit_plan_run() {
     while IFS= read -r line; do
       echo "$(date '+%F %T') $id: $line" | tee -a "$log"
     done < <(suit_hold_usage "$holdkey" "$agent" "$id" "$([[ $outcome == limit ]] && echo 0 || echo 1)" "$windows" 2>&1)
+  fi
+  # What the run cost: into spend.log, and a SUIT_DAILY_BUDGET_* reached holds until midnight.
+  if [[ -n $costs ]]; then
+    while IFS= read -r line; do
+      echo "$(date '+%F %T') $id: $line" | tee -a "$log"
+    done < <(suit_hold_spend "$holdkey" "$(basename "$(dirname "$plans")")/$id" "$costs")
   fi
   echo "$(date '+%F %T') $id: finished, exit $rc, status ${st:-unknown}" | tee -a "$log"
   return "$rc"

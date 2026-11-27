@@ -9,6 +9,7 @@ model:                 # empty: the agent's default (claude: sonnet, opus...; op
 effort:                # empty: the default (claude: low..max; opencode: a variant of the model)
 capabilities:          # space-separated, e.g. "openscad pdf" (empty: none)
 depends_on: []         # ids of plans that must be done first, e.g. [other-plan-id]
+budget:                # optional: stop the run once it has cost this many dollars, e.g. 0.50 (claude only)
 ---
 # Goal
 One or two sentences.
