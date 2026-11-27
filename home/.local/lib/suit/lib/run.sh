@@ -221,7 +221,7 @@ suit_run() {
   local shots=()
   if [[ -n "${SUIT_SCREENSHOTS:-}" && -d "$SUIT_SCREENSHOTS" ]]; then
     shots=(-v "$SUIT_SCREENSHOTS:/screenshots:ro")
-    SUIT_MOUNT_NOTES+=("/screenshots: the user's screenshots (read-only). Refer to them by path.")
+    SUIT_MOUNT_NOTES+=("/screenshots: the user's screenshots (read-only). Refer to them by path; latest.png, if there, is the newest.")
   fi
 
   if [[ $net == model ]]; then

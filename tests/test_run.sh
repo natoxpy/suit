@@ -273,3 +273,13 @@ test_claude_rejects_an_unknown_effort() {
   assert_contains "$OUT" "claude's effort is low, medium, high, xhigh or max, not 'none'"
   assert_not_contains "$(calls)" "claude --effort" "a container started anyway"
 }
+
+test_screenshots_folder_is_mounted_with_a_note() {
+  local p
+  p="$(project p)"
+  mkdir -p "$HOME/shots"
+  build_images
+  SUIT_NET=open SUIT_SCREENSHOTS="$HOME/shots" suit "$p" >/dev/null
+  assert_contains "$(agent_call)" "-v $HOME/shots:/screenshots:ro"
+  assert_file_has "$FAKE_DIR/instructions" "latest.png, if there, is the newest"
+}
