@@ -1,0 +1,34 @@
+#!/usr/bin/env bash
+# A minimal stand-in for GNU Stow, used by tests/test_install.sh only where real stow is not
+# installed. It knows what install.sh and uninstall.sh use:
+#   stow -d DIR -t TARGET [--no-folding] [-v] PACKAGE    link every file of DIR/PACKAGE into TARGET
+#   stow -d DIR -t TARGET -D PACKAGE                     remove those links
+# Like the real one it skips files matched by PACKAGE/.stow-local-ignore (here: plain names).
+set -euo pipefail
+dir="" target="" delete=0 pkg=""
+while (($#)); do
+  case "$1" in
+    -d) dir="$2"; shift ;;
+    -t) target="$2"; shift ;;
+    -D) delete=1 ;;
+    --no-folding | -v) ;;
+    *) pkg="$1" ;;
+  esac
+  shift
+done
+src="$dir/$pkg"
+while IFS= read -r -d '' f; do
+  rel="${f#"$src"/}"
+  [[ ${rel##*/} == .gitkeep || ${rel##*/} == .stow-local-ignore ]] && continue
+  if ((delete)); then
+    [[ -L $target/$rel ]] && rm -f -- "$target/$rel"
+    rmdir -p --ignore-fail-on-non-empty -- "$(dirname "$target/$rel")" 2>/dev/null || true
+  else
+    mkdir -p -- "$(dirname "$target/$rel")"
+    if [[ -e $target/$rel && ! -L $target/$rel ]]; then
+      echo "stow: conflict: $target/$rel exists" >&2
+      exit 1
+    fi
+    ln -sfn -- "$f" "$target/$rel"
+  fi
+done < <(find "$src" -type f -print0)

@@ -1,0 +1,29 @@
+#!/usr/bin/env bash
+# A fake systemctl for suit's tests: only `systemctl --user ... suit-dispatch`, with its state in
+# $FAKE_DIR/systemd (files "enabled" and "active"), so no test touches your real services.
+# enable creates the default.target.wants link like the real one; every call is logged.
+set -uo pipefail
+D="${FAKE_DIR:?}/systemd"
+mkdir -p "$D"
+printf 'systemctl %s\n' "$*" >>"$FAKE_DIR/calls"
+units="$HOME/.config/systemd/user"
+[[ ${1:-} == --user ]] && shift
+now=0
+[[ " $* " == *" --now "* ]] && now=1
+case "${1:-}" in
+  daemon-reload) ;;
+  cat) [[ -e $units/suit-dispatch.service ]] ;;
+  is-enabled) if [[ -e $D/enabled ]]; then echo enabled; else echo disabled; exit 1; fi ;;
+  is-active) if [[ -e $D/active ]]; then echo active; else echo inactive; exit 3; fi ;;
+  enable)
+    touch "$D/enabled"
+    ((now)) && touch "$D/active"
+    mkdir -p "$units/default.target.wants"
+    ln -sfn "$units/suit-dispatch.service" "$units/default.target.wants/suit-dispatch.service" ;;
+  disable)
+    rm -f "$D/enabled" "$units/default.target.wants/suit-dispatch.service"
+    ((now)) && rm -f "$D/active"
+    true ;;
+  start) touch "$D/active" ;;
+  stop) rm -f "$D/active" ;;
+esac
