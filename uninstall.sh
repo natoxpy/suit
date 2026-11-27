@@ -22,6 +22,7 @@ command -v stow >/dev/null || { echo "uninstall: GNU Stow is required to remove 
 
 # Learn where suit keeps things before the links go away.
 SUIT_LIB="$repo/home/.local/lib/suit"
+# shellcheck source=home/.local/lib/suit/lib/paths.sh
 source "$SUIT_LIB/lib/paths.sh"
 
 # Refuse to delete anything that does not look like a suit folder.

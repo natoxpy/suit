@@ -1,3 +1,4 @@
+# shellcheck disable=SC2034  # every variable here is read by run.sh, which sources this file
 # runner.sh for opencode. Sourced by suit_run; declares how to run this agent.
 
 RUNNER_INTERACTIVE=(opencode --standalone)

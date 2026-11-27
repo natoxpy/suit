@@ -1,0 +1,10 @@
+# shellcheck settings for suit. Run from the repo root:
+#   shellcheck -x -f gcc home/.local/bin/suit home/.local/lib/suit/tools/* \
+#     home/.local/lib/suit/runners/*/runner.sh install.sh uninstall.sh
+# (the lib/*.sh files are checked through bin/suit, as one program)
+shell=bash
+external-sources=true
+
+# Single quotes that stop $ from expanding are on purpose in suit: sh -c scripts run inside
+# containers, awk programs, and Markdown backticks in the agent instructions.
+disable=SC2016

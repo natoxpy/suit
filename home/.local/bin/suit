@@ -7,17 +7,29 @@ SUIT_SELF="$(readlink -f "${BASH_SOURCE[0]}")"
 SUIT_LIB="${SUIT_LIB:-$(dirname "$SUIT_SELF")/../lib/suit}"
 SUIT_LIB="$(cd "$SUIT_LIB" && pwd -P)"
 
+# shellcheck source=home/.local/lib/suit/lib/paths.sh
 source "$SUIT_LIB/lib/paths.sh"
+# shellcheck source=home/.local/lib/suit/lib/util.sh
 source "$SUIT_LIB/lib/util.sh"
+# shellcheck source=home/.local/lib/suit/lib/help.sh
 source "$SUIT_LIB/lib/help.sh"
+# shellcheck source=home/.local/lib/suit/lib/instructions.sh
 source "$SUIT_LIB/lib/instructions.sh"
+# shellcheck source=home/.local/lib/suit/lib/capabilities.sh
 source "$SUIT_LIB/lib/capabilities.sh"
+# shellcheck source=home/.local/lib/suit/lib/mix.sh
 source "$SUIT_LIB/lib/mix.sh"
+# shellcheck source=home/.local/lib/suit/lib/net.sh
 source "$SUIT_LIB/lib/net.sh"
+# shellcheck source=home/.local/lib/suit/lib/run.sh
 source "$SUIT_LIB/lib/run.sh"
+# shellcheck source=home/.local/lib/suit/lib/rebuild.sh
 source "$SUIT_LIB/lib/rebuild.sh"
+# shellcheck source=home/.local/lib/suit/lib/doctor.sh
 source "$SUIT_LIB/lib/doctor.sh"
+# shellcheck source=home/.local/lib/suit/lib/plan.sh
 source "$SUIT_LIB/lib/plan.sh"
+# shellcheck source=home/.local/lib/suit/lib/dispatch.sh
 source "$SUIT_LIB/lib/dispatch.sh"
 
 # Delete temp folders on every exit: normal end, an error under set -e, or Ctrl-C.

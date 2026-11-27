@@ -4,6 +4,7 @@
 # suit_instructions <ro|rw> [rel|STATE ...]
 # Reads SUIT_MOUNT_NOTES (array), caps (array), net, nethosts (array) and RUNNER_DIR from the
 # caller. Prints to stdout.
+# shellcheck disable=SC2154  # net, nethosts and caps are locals of the caller (suit_run)
 suit_instructions() {
   local mode="$1" n base
   shift

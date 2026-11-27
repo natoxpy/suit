@@ -42,12 +42,18 @@ suit_doctor() {
     suit_engine_env
     local rootless graph
     rootless="$(engine info --format '{{.Host.Security.Rootless}}' 2>/dev/null || true)"
-    [[ "$rootless" == true ]] && suit_ok "podman is rootless" || suit_bad "podman is not running rootless (got '${rootless:-unknown}')"
+    if [[ "$rootless" == true ]]; then
+      suit_ok "podman is rootless"
+    else
+      suit_bad "podman is not running rootless (got '${rootless:-unknown}')"
+    fi
 
     graph="$(engine info --format '{{.Store.GraphRoot}}' 2>/dev/null || true)"
-    [[ "$graph" == "$SUIT_STORE" ]] &&
-      suit_ok "image store is $SUIT_STORE" ||
+    if [[ "$graph" == "$SUIT_STORE" ]]; then
+      suit_ok "image store is $SUIT_STORE"
+    else
       suit_bad "image store is '${graph:-unknown}', expected $SUIT_STORE"
+    fi
 
     if grep -q "^${USER:-$(id -un)}:" /etc/subuid 2>/dev/null && grep -q "^${USER:-$(id -un)}:" /etc/subgid 2>/dev/null; then
       suit_ok "subuid/subgid ranges present"
@@ -60,7 +66,7 @@ suit_doctor() {
   suit_make_dirs
   local d
   for d in "$SUIT_DATA" "$SUIT_PROJECTS" "$SUIT_AGENTS" "$SUIT_GUARD"; do
-    [[ -d $d && -w $d ]] && suit_ok "writable: $d" || suit_bad "not writable: $d"
+    if [[ -d $d && -w $d ]]; then suit_ok "writable: $d"; else suit_bad "not writable: $d"; fi
   done
 
   suit_doctor_plans

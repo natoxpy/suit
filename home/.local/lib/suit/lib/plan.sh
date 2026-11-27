@@ -9,7 +9,7 @@
 # The format is in plans-template/_template.md.
 
 # In the order `suit plan ls` sums them up.
-SUIT_PLAN_STATUSES=(in-progress approved queued failed blocked draft done)
+SUIT_PLAN_STATUSES=(in-progress approved queued failed blocked draft "done")
 
 # suit_plans_dir DIR   prints the plans folder of the project at DIR
 suit_plans_dir() {
@@ -29,7 +29,7 @@ suit_plan_is_status() {
 # Only the header is read, so a 'status:' line in the plan's text is never mistaken for it.
 suit_plan_read() {
   local line k v seen=0
-  PLAN_id="" PLAN_status="" PLAN_project="" PLAN_mode="" PLAN_network=""
+  PLAN_status="" PLAN_project="" PLAN_mode="" PLAN_network=""
   PLAN_agent="" PLAN_model="" PLAN_effort="" PLAN_capabilities="" PLAN_depends_on=""
   while IFS= read -r line; do
     if [[ $line == --- ]]; then
@@ -44,7 +44,7 @@ suit_plan_read() {
     v="${v#"${v%%[![:space:]]*}"}"       # trim leading spaces
     v="${v%"${v##*[![:space:]]}"}"       # trim trailing spaces
     case "$k" in
-      id|status|project|mode|network|agent|model|effort|capabilities|depends_on)
+      status|project|mode|network|agent|model|effort|capabilities|depends_on)   # id: is informational: the file name is the id
         printf -v "PLAN_$k" '%s' "$v" ;;
     esac
   done < "$1"
@@ -283,7 +283,7 @@ suit_plan_wait_reason() {
   deps="$PLAN_depends_on"
   for dep in ${deps//[\[\],]/ }; do
     st="$(suit_plan_dep_status "$plans" "$dep")"
-    if [[ $st != done ]]; then
+    if [[ $st != "done" ]]; then
       echo "waits on $dep (${st:-missing})"
       return 0
     fi
@@ -383,8 +383,9 @@ suit_plan_run() {
   fi
   read -r -a caps <<< "$PLAN_capabilities"
   for cap in "${caps[@]}"; do
-    [[ $cap =~ ^[a-z0-9_]+$ ]] && suit_cap_dir "$cap" >/dev/null ||
-      { suit_plan_block "$f" "$log" "unknown capability '$cap' (see: suit list)"; return 1; }
+    if [[ ! $cap =~ ^[a-z0-9_]+$ ]] || ! suit_cap_dir "$cap" >/dev/null; then
+      suit_plan_block "$f" "$log" "unknown capability '$cap' (see: suit list)"; return 1
+    fi
   done
 
   # project: is a folder inside the project root (usually "."), never an outside path.
@@ -415,7 +416,9 @@ suit_plan_run() {
 
   # These locals are seen by suit_run (bash passes a caller's locals down), so no subshell is
   # needed and suit's cleanup still removes the proxy and temp folders.
+  # shellcheck disable=SC2034  # read by suit_run, not here
   local SUIT_HEADLESS=1 SUIT_PLAN_ID="$id" SUIT_PLANS_DIR="$plans"
+  # shellcheck disable=SC2034
   local SUIT_NAME
   SUIT_NAME="$(suit_plan_container "$id")"
   suit_run "${runargs[@]}" </dev/null >>"$log" 2>&1 || rc=$?
@@ -509,18 +512,20 @@ suit_plan_ls() {
   for id in "${ids[@]}"; do
     st="${st_of[$id]}"
     case "$filter" in
-      "")  [[ $st == draft || $st == done ]] && continue ;;
+      "")  [[ $st == draft || $st == "done" ]] && continue ;;
       all) ;;
       *)   [[ $st == "$filter" ]] || continue ;;
     esac
+    # shellcheck disable=SC2295  # $datep is a pattern on purpose: strip a leading date
     short="${id#$datep}"
     (( ${#short} > w )) && w=${#short}
 
     n=0; first=""                        # dependencies that are not done yet
     for dep in ${deps_of[$id]//[\[\],]/ }; do
-      [[ ${st_of[$dep]:-} == done ]] && continue
-      [[ -z ${st_of[$dep]:-} && "$(suit_plan_dep_status "$plans" "$dep")" == done ]] && continue
+      [[ ${st_of[$dep]:-} == "done" ]] && continue
+      [[ -z ${st_of[$dep]:-} && "$(suit_plan_dep_status "$plans" "$dep")" == "done" ]] && continue
       n=$(( n + 1 ))
+      # shellcheck disable=SC2295  # as above
       (( n <= 3 )) && first+="${first:+, }${dep#$datep}"
     done
 
@@ -547,10 +552,10 @@ suit_plan_ls() {
       done)        prio=7 ;;
       *)           prio=8; note="unknown status" ;;
     esac
-    if [[ -n ${bad_of[$id]} && $st != done ]]; then
+    if [[ -n ${bad_of[$id]} && $st != "done" ]]; then
       prio=0; flag=1; note="INVALID: ${bad_of[$id]}"
     fi
-    if [[ $st != done ]] && (( n )); then
+    if [[ $st != "done" ]] && (( n )); then
       note+="${note:+; }waiting on $first"
       (( n > 3 )) && note+=" +$(( n - 3 )) more"
     fi
@@ -579,7 +584,7 @@ suit_plan_ls() {
   fi
 
   if [[ -z $filter ]]; then
-    for s in draft done; do
+    for s in draft "done"; do
       if (( ${count[$s]:-0} )); then hid+="${count[$s]} $s, "; fi
     done
     if [[ -n $hid ]]; then echo "(hidden: ${hid%, }; see: suit plan ls all)"; fi
@@ -611,7 +616,7 @@ suit_plan_archive() {
   for f in "$plans"/*.md; do
     suit_plan_file_ok "$f" || continue
     suit_plan_read "$f"
-    [[ $PLAN_status == done ]] || continue
+    [[ $PLAN_status == "done" ]] || continue
     (( $(stat -c %Y -- "$f") <= cutoff )) || continue        # %Y: last change, in seconds
     id="${f##*/}"; id="${id%.md}"
     if [[ -e $arch/$id.md ]]; then

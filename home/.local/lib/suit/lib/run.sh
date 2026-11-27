@@ -8,7 +8,7 @@ suit_harden_flags() {
     --userns=keep-id --user "$uid:$gid"             # files written to mounts belong to you
     --cap-drop ALL --security-opt no-new-privileges
     --tmpfs "/home/node:rw,exec,nosuid,nodev,mode=1777"   # podman rejects uid=/gid= here
-    --tmpfs /tmp:rw,exec,nosuid,nodev,mode=1777
+    --tmpfs "/tmp:rw,exec,nosuid,nodev,mode=1777"
     -e HOME=/home/node
   )
 }
@@ -169,6 +169,7 @@ suit_run() {
 
   if [[ $net == model ]]; then
     suit_net_hosts > "$run/allowed-hosts"
+    # shellcheck disable=SC2034  # read by suit_instructions (called below)
     mapfile -t nethosts < "$run/allowed-hosts"
   fi
 
