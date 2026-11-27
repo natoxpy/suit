@@ -16,7 +16,10 @@ SUIT_RUNNER="${SUIT_RUNNER:-opencode}"                      # default agent
 SUIT_DEFAULT_DIR="${SUIT_DEFAULT_DIR:-}"                    # empty = current directory
 SUIT_SCREENSHOTS="${SUIT_SCREENSHOTS:-}"                    # optional, mounted read-only at /screenshots
 SUIT_NET="${SUIT_NET:-model}"                               # network: model (allowed hosts only) | open | none
-SUIT_NET_ALLOW="${SUIT_NET_ALLOW:-}"                        # extra hosts for 'model', space-separated
+SUIT_NET_ALLOW="${SUIT_NET_ALLOW:-}"
+SUIT_DISPATCH_MAX="${SUIT_DISPATCH_MAX:-1}"                 # dispatcher: plans running at once
+SUIT_DISPATCH_DAILY="${SUIT_DISPATCH_DAILY:-250}"           # dispatcher: plan starts per day, all projects
+SUIT_DISPATCH_INTERVAL="${SUIT_DISPATCH_INTERVAL:-10}"      # dispatcher: seconds between looks                        # extra hosts for 'model', space-separated
 
 # Everything suit creates at runtime sits under $SUIT_DATA.
 SUIT_PROJECTS="$SUIT_DATA/projects"     # per project: plans/ scratch/ state/

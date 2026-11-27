@@ -5,9 +5,10 @@
 #   suit dispatch start        start the systemd user service
 #   suit dispatch pause|resume keep running, but start nothing new / start again
 # Each plan runs as its own `suit plan run`, so it gets its own cleanup and log.
-# Settings (suit.env): SUIT_DISPATCH_MAX       plans at once (default 1)
-#                      SUIT_DISPATCH_DAILY     plan starts per day (default 100)
-#                      SUIT_DISPATCH_INTERVAL  seconds between looks (default 10)
+# Settings (suit.env): SUIT_DISPATCH_MAX       plans at once, all projects together
+#                      SUIT_DISPATCH_DAILY     plan starts per day, all projects together
+#                      SUIT_DISPATCH_INTERVAL  seconds between looks
+# (defaults in paths.sh)
 # The dispatcher rereads them from suit.env on every look: edit the file, no restart needed.
 # Stopping (Ctrl-C, or SIGTERM from `systemctl --user stop`) drains: no new plans start, the
 # running ones finish, then the dispatcher exits. A second Ctrl-C exits at once and leaves the
@@ -59,7 +60,7 @@ suit_dispatch_valid() {
 suit_dispatch_limits() {
   (
     if [[ -f $SUIT_CONFIG/suit.env ]]; then source "$SUIT_CONFIG/suit.env" >/dev/null 2>&1 || true; fi
-    echo "${SUIT_DISPATCH_MAX:-1} ${SUIT_DISPATCH_DAILY:-100} ${SUIT_DISPATCH_INTERVAL:-10}"
+    echo "$SUIT_DISPATCH_MAX $SUIT_DISPATCH_DAILY $SUIT_DISPATCH_INTERVAL"   # defaulted in paths.sh
   )
 }
 
@@ -110,7 +111,7 @@ suit_dispatch_roots() {
 
 # suit_dispatch_loop [dir...]   the dispatcher itself
 suit_dispatch_loop() {
-  local max="${SUIT_DISPATCH_MAX:-1}" daily="${SUIT_DISPATCH_DAILY:-100}" every="${SUIT_DISPATCH_INTERVAL:-10}"
+  local max="$SUIT_DISPATCH_MAX" daily="$SUIT_DISPATCH_DAILY" every="$SUIT_DISPATCH_INTERVAL"
   local root key plans f id job why started lockfd sleeper capped=0 draining=0 paused=0 nmax ndaily nevery badlim=""
   local -a roots=() startable=()
   local -A pid_of=() rw_of=()      # running job "<key>/<id>" -> its pid / 1 if it writes
