@@ -1,5 +1,7 @@
 # plan.sh: plans are markdown files with a small header, one task each, run by an agent.
-#   suit plan [ls] [dir] [all|<status>]   list a project's plans
+#   suit plan [-C dir] [ls] [dir] [all|<status>]   list a project's plans
+#   suit plan [-C dir] approve <id> | all [status] [pattern]
+#   suit plan [-C dir] review <id>
 # A plan lives in $SUIT_PROJECTS/<project key>/plans/<id>.md. Files starting with _ are ignored.
 # The format is in plans-template/_template.md.
 
@@ -52,21 +54,193 @@ suit_plan_needs_approval() {
   [[ ${PLAN_mode:-ro} == rw || ${PLAN_network:-model} == open ]]
 }
 
-# suit plan ...
+# suit_plan_file_ok FILE   succeeds for a real plan file: a regular file, not a symlink, not _*.
+# Plans will be writable from containers. A symlink planted there could point at one of your
+# files, and suit would read it (and copy it back) when it changes the status.
+suit_plan_file_ok() {
+  [[ -f $1 && ! -L $1 && ${1##*/} != _* ]]
+}
+
+# suit_plan_dir_of [DIR]   prints the plans folder of the project DIR (default: SUIT_DEFAULT_DIR or .)
+suit_plan_dir_of() {
+  local dir="${1:-${SUIT_DEFAULT_DIR:-.}}" real
+  real="$(realpath -e -- "$dir" 2>/dev/null)" && [[ -d $real ]] ||
+    { echo "suit plan: '$dir' is not a directory" >&2; return 1; }
+  suit_plans_dir "$real"
+}
+
+# suit_plan_resolve PLANS NAME   prints the plan file for NAME: the exact id, or the only
+# plan whose name contains NAME.
+suit_plan_resolve() {
+  local plans="$1" name="${2%.md}" g
+  local -a hits=()
+  [[ -n $name ]] || { echo "suit plan: which plan? See: suit plan ls" >&2; return 2; }
+  if suit_plan_file_ok "$plans/$name.md"; then
+    printf '%s\n' "$plans/$name.md"
+    return 0
+  fi
+  for g in "$plans"/*"$name"*.md; do
+    if suit_plan_file_ok "$g"; then hits+=("$g"); fi
+  done
+  case ${#hits[@]} in
+    1) printf '%s\n' "${hits[0]}" ;;
+    0) echo "suit plan: no plan matches '$name'. See: suit plan ls all" >&2; return 1 ;;
+    *) echo "suit plan: '$name' matches ${#hits[@]} plans; be more precise" >&2; return 1 ;;
+  esac
+}
+
+# suit_plan_hash FILE   prints the sha256 of FILE without the status: line of its header, so
+# the status can change (approved, in-progress, done) and the approval still holds.
+suit_plan_hash() {
+  awk '/^---$/ && h < 2 { h++; print; next }   # count the header fences
+       h == 1 && /^status:/ { next }            # skip status: inside the header only
+       { print }' "$1" | sha256sum | cut -d' ' -f1
+}
+
+# suit_plan_approvals_dir PLANS   prints where approvals of these plans are kept. It is under
+# $SUIT_GUARD, which is never mounted into a container, so an agent cannot approve its own plan.
+suit_plan_approvals_dir() {
+  printf '%s/approvals/%s\n' "$SUIT_GUARD" "$(basename "$(dirname "$1")")"
+}
+
+# suit_plan_approved PLANS FILE   succeeds if FILE was approved and has not changed since.
+suit_plan_approved() {
+  local id="${2##*/}" want
+  id="${id%.md}"
+  want="$(cat "$(suit_plan_approvals_dir "$1")/$id" 2>/dev/null)" || return 1
+  [[ -n $want && "$(suit_plan_hash "$2")" == "$want" ]]
+}
+
+# suit_plan_set_status FILE STATUS   changes the status: line of the header, nothing else.
+# Writes a new file next to it and moves it into place, so the file is never half written.
+suit_plan_set_status() {
+  local f="$1" st="$2" tmp
+  suit_plan_is_status "$st" || { echo "suit plan: unknown status '$st'" >&2; return 2; }
+  suit_plan_file_ok "$f" || { echo "suit plan: not a plan file: $f" >&2; return 1; }
+  tmp="$(mktemp "$f.XXXXXX")"
+  SUIT_CLEANUP+=("$tmp")
+  awk -v st="$st" '/^---$/ && h < 2 { h++; print; next }
+                   h == 1 && /^status:/ { print "status: " st; next }
+                   { print }' "$f" > "$tmp"
+  mv -- "$tmp" "$f"
+}
+
+# suit_plan_check FILE   prints the problems in a plan's header (nothing if it is fine)
+suit_plan_check() {
+  suit_plan_read "$1"
+  [[ -n $PLAN_status ]] || echo "no status: line in the header"
+  case "${PLAN_mode:-ro}" in ro|rw) ;; *) echo "mode: must be ro or rw, not '$PLAN_mode'" ;; esac
+  case "${PLAN_network:-model}" in model|open|none) ;; *) echo "network: must be model, open or none, not '$PLAN_network'" ;; esac
+  return 0
+}
+
+# suit_plan_approve_file PLANS FILE [HASH]   approves one plan. HASH is the content you saw
+# (from review); without it, the file as it is now.
+suit_plan_approve_file() {
+  local plans="$1" f="$2" hash="${3:-}" ad id problems
+  id="${f##*/}"; id="${id%.md}"
+  problems="$(suit_plan_check "$f")"
+  if [[ -n $problems ]]; then
+    printf 'suit plan: %s not approved:\n%s\n' "$id" "$problems" | sed '2,$s/^/  /' >&2
+    return 1
+  fi
+  suit_plan_read "$f"      # the check ran in a subshell $(...): its PLAN_ values did not reach us
+  case "$PLAN_status" in
+    draft|queued|approved|failed|blocked) ;;
+    *) echo "suit plan: $id is '$PLAN_status'; only draft, queued, failed or blocked plans can be approved" >&2
+       return 1 ;;
+  esac
+  [[ -n $hash ]] || hash="$(suit_plan_hash "$f")"
+  ad="$(suit_plan_approvals_dir "$plans")"
+  mkdir -p "$ad"
+  printf '%s\n' "$hash" > "$ad/$id"
+  suit_plan_set_status "$f" approved
+}
+
+# suit_plan_approve PLANS <id> | all [status] [pattern]
+suit_plan_approve() {
+  local plans="$1" want pat g f ans need=0
+  local -a list=()
+  shift
+  if [[ ${1:-} != all ]]; then
+    f="$(suit_plan_resolve "$plans" "${1:-}")" || return 1
+    suit_plan_approve_file "$plans" "$f" || return 1
+    echo "approved ${f##*/}"
+    return 0
+  fi
+
+  want="${2:-queued}"; pat="${3:-}"
+  suit_plan_is_status "$want" || { echo "suit plan: unknown status '$want'" >&2; return 2; }
+  for g in "$plans"/*.md; do
+    suit_plan_file_ok "$g" || continue
+    suit_plan_read "$g"
+    [[ $PLAN_status == "$want" ]] || continue
+    [[ -z $pat || ${g##*/} == *"$pat"* ]] || continue
+    list+=("$g")
+    if suit_plan_needs_approval; then need=$(( need + 1 )); fi
+  done
+  if (( ${#list[@]} == 0 )); then
+    echo "no $want plans${pat:+ matching '$pat'}"
+    return 0
+  fi
+  read -r -p "Approve ${#list[@]} $want plans ($need writable or with internet)? [y/N] " ans || ans=""
+  [[ $ans == [yY]* ]] || { echo "cancelled"; return 1; }
+  for g in "${list[@]}"; do
+    if suit_plan_approve_file "$plans" "$g"; then echo "approved ${g##*/}"; fi
+  done
+  return 0
+}
+
+# suit_plan_review PLANS <id>   shows a plan, then offers to approve exactly what you saw.
+suit_plan_review() {
+  local plans="$1" f hash ans
+  f="$(suit_plan_resolve "$plans" "${2:-}")" || return 1
+  hash="$(suit_plan_hash "$f")"
+  if command -v bat >/dev/null 2>&1; then
+    bat --paging=always -l md -- "$f"
+  elif command -v less >/dev/null 2>&1; then
+    less -FSRXc -- "$f"
+  else
+    cat -- "$f"
+  fi
+  suit_plan_read "$f"
+  case "$PLAN_status" in draft|queued|failed|blocked) ;; *) return 0 ;; esac
+  read -r -p "Approve ${f##*/}? [y/N] " ans || ans=""
+  [[ $ans == [yY]* ]] || return 0
+  # The plans folder will be writable by agents: approve only the version you just read.
+  if [[ "$(suit_plan_hash "$f")" != "$hash" ]]; then
+    echo "suit plan: ${f##*/} changed while you were reading it. Review it again." >&2
+    return 1
+  fi
+  suit_plan_approve_file "$plans" "$f" "$hash" || return 1
+  echo "approved ${f##*/}"
+}
+
+# suit plan [-C dir] <subcommand> ...
 suit_plan() {
-  case "${1:-ls}" in
-    ls|list) shift || true; suit_plan_ls "$@" ;;
-    approve|review|run) echo "suit plan: '$1' is not implemented yet." >&2; return 64 ;;
-    *) suit_plan_ls "$@" ;;              # suit plan all, suit plan ~/proj queued
+  local dir="" sub plans
+  if [[ ${1:-} == -C ]]; then
+    (( $# >= 2 )) || { echo "suit plan: -C needs a directory" >&2; return 2; }
+    dir="$2"; shift 2
+  fi
+  sub="${1:-ls}"
+  (( $# )) && shift
+  case "$sub" in
+    ls|list) suit_plan_ls ${dir:+"$dir"} "$@" ;;
+    approve|review)
+      plans="$(suit_plan_dir_of "$dir")" || return 1
+      "suit_plan_$sub" "$plans" "$@" ;;
+    run) echo "suit plan: 'run' is not implemented yet." >&2; return 64 ;;
+    *) suit_plan_ls ${dir:+"$dir"} "$sub" "$@" ;;   # suit plan all, suit plan ~/proj queued
   esac
 }
 
 # suit_plan_ls [dir] [all|<status>]   plans that need you first; draft and done are hidden
 # unless you ask for 'all' or that status.
 suit_plan_ls() {
-  local dir="" filter="" a real plans f id st short n dep first note flag prio
-  local w=2 cols=0 avail s sum="" hid="" Y="" R="" m nt ag
-  local -A st_of=() mode_of=() net_of=() agent_of=() deps_of=() appr_of=() count=()
+  local dir="" filter="" a plans f id st short n dep first note flag prio
+  local w=2 cols=0 avail s sum="" hid="" Y="" R="" m nt ag bad
+  local -A st_of=() mode_of=() net_of=() agent_of=() deps_of=() appr_of=() valid_of=() bad_of=() count=()
   local -a ids=() rows=()
   local datep='20[0-9][0-9]-[0-9][0-9]-[0-9][0-9]-'   # ids start with a date; hidden in the list
 
@@ -79,10 +253,7 @@ suit_plan_ls() {
       echo "usage: suit plan ls [dir] [all|<status>]" >&2; return 2
     fi
   done
-  dir="${dir:-${SUIT_DEFAULT_DIR:-.}}"
-  real="$(realpath -e -- "$dir" 2>/dev/null)" && [[ -d $real ]] ||
-    { echo "suit plan: '$dir' is not a directory" >&2; return 1; }
-  plans="$(suit_plans_dir "$real")"
+  plans="$(suit_plan_dir_of "$dir")" || return 1
 
   if [[ -t 1 && -z ${NO_COLOR:-} ]]; then
     Y=$'\e[1;33m'; R=$'\e[0m'
@@ -91,7 +262,8 @@ suit_plan_ls() {
 
   # 1. Read every header first: a plan's note needs the status of the plans it depends on.
   for f in "$plans"/*.md; do
-    [[ -f $f && ${f##*/} != _* ]] || continue
+    suit_plan_file_ok "$f" || continue
+    bad="$(suit_plan_check "$f")"
     suit_plan_read "$f"
     [[ -n $PLAN_status ]] || continue
     id="${f##*/}"; id="${id%.md}"
@@ -101,8 +273,11 @@ suit_plan_ls() {
     net_of[$id]="${PLAN_network:-model}"
     agent_of[$id]="${PLAN_agent:-$SUIT_RUNNER}"
     deps_of[$id]="$PLAN_depends_on"
+    bad_of[$id]="${bad%%$'\n'*}"        # first problem only
     appr_of[$id]=0
     if suit_plan_needs_approval; then appr_of[$id]=1; fi
+    valid_of[$id]=0
+    if [[ $PLAN_status == approved ]] && suit_plan_approved "$plans" "$f"; then valid_of[$id]=1; fi
     count[$PLAN_status]=$(( ${count[$PLAN_status]:-0} + 1 ))
   done
 
@@ -133,13 +308,21 @@ suit_plan_ls() {
           prio=3; note="runs automatically (read-only, no internet)"
         fi ;;
       in-progress) prio=1; note="running" ;;
-      approved)    prio=2; note="approved, waiting for the dispatcher" ;;
+      approved)
+        if (( valid_of[$id] )); then
+          prio=2; note="approved, waiting for the dispatcher"
+        else
+          prio=0; flag=1; note="CHANGED AFTER APPROVAL (or never approved): suit plan review $short"
+        fi ;;
       failed)      prio=4; note="see the log and the plan's Results" ;;
       blocked)     prio=5; note="see the plan's Results" ;;
       draft)       prio=6; note="draft, not requested" ;;
       done)        prio=7 ;;
       *)           prio=8; note="unknown status" ;;
     esac
+    if [[ -n ${bad_of[$id]} && $st != done ]]; then
+      prio=0; flag=1; note="INVALID: ${bad_of[$id]}"
+    fi
     if [[ $st != done ]] && (( n )); then
       note+="${note:+; }waiting on $first"
       (( n > 3 )) && note+=" +$(( n - 3 )) more"

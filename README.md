@@ -4,7 +4,7 @@ Compose capabilities (OpenSCAD, PDF tools, a headless browser, ...) into contain
 to AI agents, with the agent told exactly what it has.
 
 Status: `run`, `mix`, `list`, `remove`, `rebuild`, `doctor`, `help` and `plan ls` work.
-Approving and running plans, and `dispatch`, are not implemented yet.
+`plan review` and `plan approve` work too. Running plans and `dispatch` are not implemented yet.
 
 ## Layout
 - `home/` is a GNU Stow package that mirrors `$HOME` (code only).
