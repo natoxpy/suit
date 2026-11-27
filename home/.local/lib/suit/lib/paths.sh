@@ -33,6 +33,7 @@ SUIT_CAP_DIRS=("$SUIT_CONFIG/capabilities" "$SUIT_LIB/capabilities")
 suit_make_dirs() {
   mkdir -p "$SUIT_CONFIG" "$SUIT_PROJECTS" "$SUIT_AGENTS" "$SUIT_GUARD" \
            "$SUIT_TMP" "$(dirname "$SUIT_STORE")" "$SUIT_RUNROOT"
+  chmod 700 "$SUIT_GUARD"      # approvals: private to you
 }
 
 # Podman: keep images and containers in our own store, not the global one.

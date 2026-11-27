@@ -63,6 +63,8 @@ suit_doctor() {
     [[ -d $d && -w $d ]] && suit_ok "writable: $d" || suit_bad "not writable: $d"
   done
 
+  suit_doctor_plans
+
   ((deep)) && suit_doctor_deep
 
   echo
@@ -152,6 +154,7 @@ suit_doctor_deep() {
   fi
 
   suit_doctor_net "$tmp"
+  suit_doctor_tools "$tmp"
 }
 
 # suit_doctor_curl IMAGE [curl args] URL   prints the HTTP status a model-mode container gets.
@@ -229,5 +232,111 @@ suit_doctor_net() {
     else
       suit_bad "$host answered without the proxy (HTTP $code)"
     fi
+  fi
+}
+
+# suit_doctor_plans   host checks for plans and the dispatcher (no containers)
+suit_doctor_plans() {
+  local t perm rf root key plans f id n_bad=0 n_stuck=0 n_link=0 n_orph=0 a now
+  local -a gone=() moved=()
+  local -A info=()
+  echo
+  echo "plans and dispatcher"
+  now="$(date +%s)"
+
+  # Tools the plan code relies on.
+  for t in flock awk sha256sum stat realpath; do
+    command -v "$t" >/dev/null 2>&1 || suit_bad "missing tool: $t"
+  done
+  for t in plan-wait plan-new; do
+    [[ -x $SUIT_LIB/tools/$t ]] || suit_bad "$SUIT_LIB/tools/$t is missing or not executable"
+  done
+
+  # Approvals live in guard: other users should not even read it.
+  perm="$(stat -c %a "$SUIT_GUARD")"
+  if (( 8#$perm & 8#077 )); then
+    suit_warn "$SUIT_GUARD is readable by other users (mode $perm). Fix: chmod 700 $SUIT_GUARD"
+  else
+    suit_ok "guard folder is private (mode $perm)"
+  fi
+
+  if engine image exists "$SUIT_IMAGE_PREFIX-proxy" 2>/dev/null; then
+    suit_ok "proxy image built (network mode 'model')"
+  else
+    suit_bad "proxy image not built; network mode 'model' (the default) cannot start. Run: suit rebuild proxy"
+  fi
+
+  # Every project: its folder still there, and its plans in order.
+  for rf in "$SUIT_PROJECTS"/*/root; do
+    [[ -f $rf ]] || continue
+    root="$(< "$rf")"
+    key="${rf%/root}"; key="${key##*/}"
+    if [[ ! -d $root ]]; then gone+=("$root ($key)"); continue; fi
+    if [[ "$(suit_project_key "$root")" != "$key" ]]; then moved+=("$root ($key)"); continue; fi
+    plans="$SUIT_PROJECTS/$key/plans"
+    for f in "$plans"/*.md "$plans"/archive; do
+      if [[ -L $f ]]; then n_link=$(( n_link + 1 )); fi
+    done
+    for f in "$plans"/*.md; do
+      suit_plan_file_ok "$f" || continue
+      id="${f##*/}"; id="${id%.md}"
+      if [[ -n "$(suit_plan_check "$f")" ]]; then n_bad=$(( n_bad + 1 )); fi
+      suit_plan_read "$f"
+      if [[ $PLAN_status == in-progress ]] && (( now - $(stat -c %Y -- "$f") >= 60 )) && ! suit_plan_alive "$id"; then
+        n_stuck=$(( n_stuck + 1 ))
+      fi
+    done
+    for a in "$SUIT_GUARD/approvals/$key"/*; do
+      [[ -f $a ]] || continue
+      id="${a##*/}"
+      [[ -e $plans/$id.md || -e $plans/archive/$id.md ]] || n_orph=$(( n_orph + 1 ))
+    done
+  done
+  if (( ${#gone[@]} )); then
+    suit_warn "${#gone[@]} project folder(s) no longer exist; their plans are left in $SUIT_PROJECTS: ${gone[*]}"
+  fi
+  if (( ${#moved[@]} )); then
+    suit_warn "${#moved[@]} project(s) whose root file does not match their key: ${moved[*]}"
+  fi
+  (( n_bad == 0 ))   || suit_warn "$n_bad plan(s) with an invalid header (see: suit plan ls, INVALID)"
+  (( n_stuck == 0 )) || suit_warn "$n_stuck plan(s) in-progress with no container (a dispatcher sets them to failed)"
+  (( n_link == 0 ))  || suit_warn "$n_link symlink(s) in plans folders (ignored by suit; an agent may have planted them)"
+  (( n_orph == 0 ))  || suit_warn "$n_orph approval(s) whose plan is gone (harmless; they are in $SUIT_GUARD/approvals)"
+  if (( ${#gone[@]} + ${#moved[@]} + n_bad + n_stuck + n_link + n_orph == 0 )); then
+    suit_ok "projects and plans look consistent"
+  fi
+
+  # The dispatcher.
+  if suit_dispatch_running; then
+    suit_dispatch_read_info
+    suit_ok "dispatcher ${info[state]:-running} (pid ${info[pid]:-?}, ${info[mode]:-?})"
+  else
+    suit_ok "dispatcher not running (start: suit dispatch start)"
+  fi
+  if [[ -e $SUIT_GUARD/dispatch/paused ]]; then suit_warn "dispatcher is paused (suit dispatch resume)"; fi
+  if command -v systemctl >/dev/null 2>&1 && systemctl --user cat suit-dispatch >/dev/null 2>&1; then
+    suit_ok "service suit-dispatch: $(systemctl --user is-enabled suit-dispatch 2>/dev/null || true), $(systemctl --user is-active suit-dispatch 2>/dev/null || true)"
+  else
+    suit_warn "service suit-dispatch is not installed (./install.sh links it)"
+  fi
+  return 0
+}
+
+# suit_doctor_tools DIR   checks plan-new and plan-wait inside a container, mounted the way
+# `suit run` mounts them (DIR is a temp folder standing in for a plans folder).
+suit_doctor_tools() {
+  local dir="$1/plans" img="$SUIT_IMAGE_PREFIX-base"
+  echo
+  echo "plan tools in a container"
+  mkdir -p "$dir"
+  if engine run --rm "${SUIT_HARDEN[@]}" --network=none \
+      -v "$dir:/plans" -v "$SUIT_LIB/plans-template/_template.md:/plans/_template.md:ro" \
+      -v "$SUIT_LIB/tools/plan-wait:/usr/local/bin/plan-wait:ro" \
+      -v "$SUIT_LIB/tools/plan-new:/usr/local/bin/plan-new:ro" \
+      "$img" sh -c 'p=$(plan-new doctor-check) && test -s "$p" && plan-wait --help >/dev/null' >/dev/null 2>&1 &&
+    compgen -G "$dir/*-doctor-check.md" >/dev/null; then
+    suit_ok "plan-new and plan-wait work (a test plan was written through /plans)"
+  else
+    suit_bad "plan-new or plan-wait failed inside a container"
   fi
 }
