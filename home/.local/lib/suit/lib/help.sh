@@ -21,7 +21,7 @@ ${C_B}Commands${C_R}
   ${C_C}remove${C_R}     delete a mix:  suit remove [-a agent] <capability>...
   ${C_C}rebuild${C_R}    rebuild images:  suit rebuild [all|base|proxy|mixes|<agent>]   (default: all)
   ${C_C}plan${C_R}       plans:  suit plan [-C dir] [ls [all|<status>] | review <id> | approve <id>|all | run <id>]
-  ${C_C}dispatch${C_R}   start the plan dispatcher ${C_D}(not implemented yet)${C_R}
+  ${C_C}dispatch${C_R}   run queued and approved plans by themselves:  suit dispatch [dir...]
   ${C_C}doctor${C_R}     check that the setup is working and safe:  suit doctor [--deep]
   ${C_C}help${C_R}       this text
 

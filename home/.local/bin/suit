@@ -18,11 +18,10 @@ source "$SUIT_LIB/lib/run.sh"
 source "$SUIT_LIB/lib/rebuild.sh"
 source "$SUIT_LIB/lib/doctor.sh"
 source "$SUIT_LIB/lib/plan.sh"
+source "$SUIT_LIB/lib/dispatch.sh"
 
 # Delete temp folders on every exit: normal end, an error under set -e, or Ctrl-C.
 trap suit_cleanup EXIT
-
-not_yet() { echo "suit: '$1' is not implemented yet." >&2; exit 64; }
 
 # No arguments: start an agent if you set a default directory, otherwise show help.
 if (( $# == 0 )); then
@@ -40,7 +39,7 @@ case "$cmd" in
   list)           shift; suit_list "$@" ;;
   remove)         shift; suit_remove "$@" ;;
   plan)           shift; suit_plan "$@" ;;
-  dispatch)       shift; not_yet dispatch ;;
+  dispatch)       shift; suit_dispatch "$@" ;;
   # run flags and a directory are accepted without the word 'run': suit -w .
   -r|--ro|-w|--rw|-x|--exec|-R|--ro-dir|-W|--rw-dir|-a|--agent|-m|--model|-e|--effort|-n|--net|--) suit_run "$@" ;;
   -*)             echo "suit: unknown option '$cmd'. Try 'suit help'." >&2; exit 2 ;;

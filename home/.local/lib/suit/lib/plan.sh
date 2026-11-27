@@ -67,7 +67,20 @@ suit_plan_dir_of() {
   local dir="${1:-${SUIT_DEFAULT_DIR:-.}}" real
   real="$(realpath -e -- "$dir" 2>/dev/null)" && [[ -d $real ]] ||
     { echo "suit plan: '$dir' is not a directory" >&2; return 1; }
+  suit_project_remember "$real"
   suit_plans_dir "$real"
+}
+
+# suit_project_remember DIR   writes DIR into projects/<key>/root, so the dispatcher knows
+# where each plans folder's project is (the key is a hash and cannot be turned back).
+# That folder is never mounted into a container, so an agent cannot point it elsewhere.
+suit_project_remember() {
+  local pdata
+  pdata="$SUIT_PROJECTS/$(suit_project_key "$1")"
+  mkdir -p "$pdata"
+  if [[ "$(cat "$pdata/root" 2>/dev/null)" != "$1" ]]; then
+    printf '%s\n' "$1" > "$pdata/root"
+  fi
 }
 
 # suit_plan_resolve PLANS NAME   prints the plan file for NAME: the exact id, or the only
@@ -229,62 +242,97 @@ suit_plan_model_allowed() {
   return 1
 }
 
-# suit_plan_run ROOT PLANS <id>   runs one plan headless, if it is allowed to run now:
-# queued and read-only without internet, or approved (and unchanged since). The agent fills in
-# the plan's Results and status; if it stops without doing so, the plan is marked failed.
-suit_plan_run() {
-  local root="$1" plans="$2" f id problems dep st proj real agent cap logs log rc=0 flag=-r
-  local -a caps=() runargs=()
-  f="$(suit_plan_resolve "$plans" "${3:-}")" || return 1
+# suit_plan_wait_reason PLANS FILE   prints why the plan cannot start now (nothing if it can):
+# its status, a missing approval, or dependencies not done. An approved plan that changed
+# since is reset to draft. Used by suit plan run and by the dispatcher.
+suit_plan_wait_reason() {
+  local plans="$1" f="$2" id dep st deps
   id="${f##*/}"; id="${id%.md}"
-
-  problems="$(suit_plan_check "$f")"
-  [[ -z $problems ]] || { printf 'suit plan: %s is invalid:\n  %s\n' "$id" "$problems" >&2; return 1; }
   suit_plan_read "$f"
-
   case "$PLAN_status" in
     queued)
       if suit_plan_needs_approval; then
-        echo "suit plan: $id needs your approval first (mode rw or network open): suit plan review $id" >&2
-        return 1
+        echo "needs your approval first (mode rw or network open): suit plan review $id"
+        return 0
       fi ;;
     approved)
       if ! suit_plan_approved "$plans" "$f"; then
         suit_plan_set_status "$f" draft
-        echo "suit plan: $id changed after it was approved (or was never approved); reset to draft. Review it: suit plan review $id" >&2
-        return 1
+        echo "changed after it was approved (or was never approved); reset to draft. Review it: suit plan review $id"
+        return 0
       fi ;;
-    in-progress) echo "suit plan: $id is already running" >&2; return 1 ;;
-    *) echo "suit plan: $id is '$PLAN_status'; only queued or approved plans run" >&2; return 1 ;;
+    in-progress) echo "is already running"; return 0 ;;
+    *) echo "is '$PLAN_status'; only queued or approved plans run"; return 0 ;;
   esac
-
-  for dep in ${PLAN_depends_on//[\[\],]/ }; do
+  deps="$PLAN_depends_on"
+  for dep in ${deps//[\[\],]/ }; do
     st=""
     if suit_plan_file_ok "$plans/$dep.md"; then
       suit_plan_read "$plans/$dep.md"; st="$PLAN_status"
     fi
-    [[ $st == done ]] || { echo "suit plan: $id waits on $dep (${st:-missing})" >&2; return 1; }
+    if [[ $st != done ]]; then
+      echo "waits on $dep (${st:-missing})"
+      return 0
+    fi
   done
-  suit_plan_read "$f"                    # the dependency loop read other plans
+  return 0
+}
+
+# suit_plan_block FILE LOG REASON   the plan cannot run as written: mark it blocked and say why.
+suit_plan_block() {
+  local id="${1##*/}"
+  id="${id%.md}"
+  suit_plan_set_status "$1" blocked
+  echo "$(date '+%F %T') $id: blocked: $3" | tee -a "$2" >&2
+  return 1
+}
+
+# suit_plan_run ROOT PLANS <id>   runs one plan headless, if it is allowed to run now:
+# queued and read-only without internet, or approved (and unchanged since). The agent fills in
+# the plan's Results and status; if it stops without doing so, the plan is marked failed.
+suit_plan_run() {
+  local root="$1" plans="$2" f id why problems st proj real agent cap logs log lockfd rc=0 flag=-r
+  local -a caps=() runargs=()
+  f="$(suit_plan_resolve "$plans" "${3:-}")" || return 1
+  id="${f##*/}"; id="${id%.md}"
+
+  logs="$(dirname "$plans")/logs"        # next to plans/, never mounted into a container
+  mkdir -p "$logs"
+  log="$logs/$id.log"
+
+  # Not now (status, approval, dependencies): say so and change nothing.
+  why="$(suit_plan_wait_reason "$plans" "$f")"
+  [[ -z $why ]] || { echo "suit plan: $id $why" >&2; return 1; }
+
+  # Cannot run as written: blocked, so the dispatcher does not retry it every few seconds.
+  problems="$(suit_plan_check "$f")"
+  [[ -z $problems ]] || { suit_plan_block "$f" "$log" "invalid header: ${problems//$'\n'/; }"; return 1; }
+  suit_plan_read "$f"
 
   agent="${PLAN_agent:-$SUIT_RUNNER}"
   if ! suit_plan_model_allowed "$agent" "$PLAN_model"; then
-    echo "suit plan: $id asks for model '$PLAN_model', which is not in SUIT_MODELS_$agent" >&2
-    return 1
+    suit_plan_block "$f" "$log" "model '$PLAN_model' is not in SUIT_MODELS_$agent"; return 1
   fi
   read -r -a caps <<< "$PLAN_capabilities"
   for cap in "${caps[@]}"; do
     [[ $cap =~ ^[a-z0-9_]+$ ]] && suit_cap_dir "$cap" >/dev/null ||
-      { echo "suit plan: $id needs unknown capability '$cap'. See: suit list" >&2; return 1; }
+      { suit_plan_block "$f" "$log" "unknown capability '$cap' (see: suit list)"; return 1; }
   done
 
   # project: is a folder inside the project root (usually "."), never an outside path.
   proj="${PLAN_project:-.}"
-  [[ $proj != /* && $proj != "~"* ]] || { echo "suit plan: $id: project: must be relative" >&2; return 1; }
+  [[ $proj != /* && $proj != "~"* ]] || { suit_plan_block "$f" "$log" "project: must be relative"; return 1; }
   real="$(realpath -e -- "$root/$proj" 2>/dev/null)" && [[ -d $real ]] ||
-    { echo "suit plan: $id: no folder '$proj' in $root" >&2; return 1; }
+    { suit_plan_block "$f" "$log" "no folder '$proj' in $root"; return 1; }
   [[ $real == "$root" || $real == "$root"/* ]] ||
-    { echo "suit plan: $id: project '$proj' is outside $root" >&2; return 1; }
+    { suit_plan_block "$f" "$log" "project '$proj' is outside $root"; return 1; }
+
+  # One writable plan per project at a time. flock holds the lock until this process ends.
+  if [[ ${PLAN_mode:-ro} == rw ]]; then
+    mkdir -p "$SUIT_GUARD/locks"
+    exec {lockfd}>"$SUIT_GUARD/locks/$(basename "$(dirname "$plans")").lock"
+    flock -n "$lockfd" || { echo "suit plan: $id: another writable plan is running on this project" >&2; return 1; }
+  fi
 
   [[ ${PLAN_mode:-ro} == rw ]] && flag=-w
   runargs=(-a "$agent" -n "${PLAN_network:-model}" "$flag")
@@ -293,9 +341,6 @@ suit_plan_run() {
   runargs+=("${caps[@]}" "$real"
     "Execute the plan in /plans/$id.md. Follow the plan rules in your instructions (\"Plans\"): when you stop, fill in its Results and set its status.")
 
-  logs="$(dirname "$plans")/logs"        # next to plans/, never mounted into a container
-  mkdir -p "$logs"
-  log="$logs/$id.log"
   suit_plan_set_status "$f" in-progress
   echo "$(date '+%F %T') $id: starting (${agent}${PLAN_model:+ $PLAN_model}, ${PLAN_mode:-ro}, network ${PLAN_network:-model}). Log: $log" | tee -a "$log"
 
@@ -417,7 +462,7 @@ suit_plan_ls() {
           prio=0; flag=1; note="CHANGED AFTER APPROVAL (or never approved): suit plan review $short"
         fi ;;
       failed)      prio=4; note="see the log and the plan's Results" ;;
-      blocked)     prio=5; note="see the plan's Results" ;;
+      blocked)     prio=5; note="see the plan's Results and its log" ;;
       draft)       prio=6; note="draft, not requested" ;;
       done)        prio=7 ;;
       *)           prio=8; note="unknown status" ;;

@@ -146,6 +146,7 @@ suit_run() {
 
   suit_make_dirs
   # A plan run passes its plans folder: its project: may be a sub-folder with a different key.
+  if [[ -z ${SUIT_PLANS_DIR:-} ]]; then suit_project_remember "$dir"; fi
   plans="${SUIT_PLANS_DIR:-$(suit_plans_dir "$dir")}"
   pdata="$(dirname "$plans")"
   mkdir -p "$plans" "$pdata/scratch"
