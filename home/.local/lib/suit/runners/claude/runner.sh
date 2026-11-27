@@ -6,6 +6,9 @@ RUNNER_INSTRUCTIONS=/home/node/.claude/CLAUDE.md
 # Hosts the agent needs in network mode 'model'. A starting list: if something fails,
 # look for refused hosts in ~/.local/share/suit/logs/proxy.log. Log in once with -n open.
 RUNNER_HOSTS=(api.anthropic.com)
+# Plan runs have nobody to answer permission prompts. The container is the sandbox: the
+# plan's mode and network (and your approval for rw/open) are the real limits.
+RUNNER_PLAN_FLAGS=(--dangerously-skip-permissions)
 
 # runner_model_args HEADLESS MODEL EFFORT   fills RUNNER_MODEL_ARGS for -m/-e (either may be empty).
 # HEADLESS is "headless" or empty. Claude takes both flags in both forms.

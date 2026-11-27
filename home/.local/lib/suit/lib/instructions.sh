@@ -2,8 +2,8 @@
 # (mounted at the runner's RUNNER_INSTRUCTIONS path: AGENTS.md, CLAUDE.md, ...).
 
 # suit_instructions <ro|rw> [rel|STATE ...]
-# Reads SUIT_MOUNT_NOTES (array), caps (array), net, nethosts (array), with_models (0/1) and
-# RUNNER_DIR from the caller. Prints to stdout.
+# Reads SUIT_MOUNT_NOTES (array), caps (array), net, nethosts (array) and RUNNER_DIR from the
+# caller. Prints to stdout.
 suit_instructions() {
   local mode="$1" n base
   shift
@@ -53,7 +53,10 @@ suit_instructions() {
     done
   fi
 
-  if (( ${with_models:-0} )); then suit_models_notes; fi
+  base="$SUIT_CONFIG/notes/plans.md"                # the plan rules; your copy wins
+  [[ -f $base ]] || base="$SUIT_LIB/base/plans.md"
+  if [[ -f $base ]]; then printf '\n'; cat "$base"; fi
+  suit_models_notes
 
   if [[ -f "$RUNNER_DIR/notes.md" ]]; then
     printf '\n'

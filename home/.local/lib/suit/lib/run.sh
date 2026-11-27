@@ -32,6 +32,7 @@ suit_load_runner() {
   RUNNER_DIR="$SUIT_LIB/runners/$name"
   RUNNER_HOSTS=()                # optional in runner.sh: hosts the agent needs in network mode 'model'
   unset -f runner_model_args     # optional in runner.sh: turns -m/-e into agent flags
+  RUNNER_PLAN_FLAGS=()           # optional in runner.sh: extra flags for plan runs (no prompts)
   # shellcheck disable=SC1090
   source "$f"
 }
@@ -60,10 +61,10 @@ suit_mount_refused() {
 # -x runs the arguments as a command in the container instead of starting the agent.
 # Defaults: opencode, read-only, current directory (or SUIT_DEFAULT_DIR).
 suit_run() {
-  local mode=ro exec=0 dir="" real why agent="$SUIT_RUNNER" net="$SUIT_NET" model="" effort="" spec m p abs rel key run img hint rc=0
+  local mode=ro exec=0 dir="" real why agent="$SUIT_RUNNER" net="$SUIT_NET" model="" effort="" spec m p abs rel run img hint rc=0
   local -a subs=() subnotes=() submounts=() args=() tty=() extra=() cmd=() caps=() netflags=() nethosts=()
   local -a SUIT_MOUNT_NOTES=() RUNNER_MOUNTS=()
-  local with_models=0      # 1 adds the agents' models.md to the instructions (for sessions with /plans, step 5c)
+  local plans pdata                # this project's plans folder and its parent (projects/<key>)
 
   while (( $# )); do
     case "$1" in
@@ -144,8 +145,10 @@ suit_run() {
   fi
 
   suit_make_dirs
-  key="$(suit_project_key "$dir")"
-  mkdir -p "$SUIT_PROJECTS/$key/scratch"
+  # A plan run passes its plans folder: its project: may be a sub-folder with a different key.
+  plans="${SUIT_PLANS_DIR:-$(suit_plans_dir "$dir")}"
+  pdata="$(dirname "$plans")"
+  mkdir -p "$plans" "$pdata/scratch"
   run="$(mktemp -d "$SUIT_TMP/run.XXXXXX")"
   SUIT_CLEANUP+=("$run")
 
@@ -153,6 +156,7 @@ suit_run() {
     "/workspace: the project ($([[ $mode == ro ]] && echo read-only || echo writable))"
     "/scratch: persistent scratch space for this project. It survives restarts and is shared with other agents on the project."
     "/tmp: private to this session, wiped on exit"
+    "/plans: this project's plans (writable). See \"Plans\" below."
   )
   local shots=()
   if [[ -n "${SUIT_SCREENSHOTS:-}" && -d "$SUIT_SCREENSHOTS" ]]; then
@@ -186,6 +190,8 @@ suit_run() {
       runner_model_args "${SUIT_HEADLESS:+headless}" "$model" "$effort" || return 1
       cmd+=("${RUNNER_MODEL_ARGS[@]}")
     fi
+    # A plan run (suit plan run) has nobody to answer permission prompts.
+    if [[ -n ${SUIT_PLAN_ID:-} ]]; then cmd+=("${RUNNER_PLAN_FLAGS[@]}"); fi
   fi
   [[ -n "${SUIT_NAME:-}" ]] && extra+=(--name "$SUIT_NAME")
 
@@ -197,7 +203,8 @@ suit_run() {
   engine run "${tty[@]}" --rm "${extra[@]}" "${SUIT_HARDEN[@]}" "${netflags[@]}" \
     -e TERM=xterm-256color -e COLORTERM=truecolor -e LANG=C.UTF-8 \
     -v "$dir:/workspace:$mode" "${submounts[@]}" \
-    -v "$SUIT_PROJECTS/$key/scratch:/scratch" \
+    -v "$pdata/scratch:/scratch" \
+    -v "$plans:/plans" -v "$SUIT_LIB/plans-template/_template.md:/plans/_template.md:ro" \
     "${shots[@]}" \
     "${RUNNER_MOUNTS[@]}" \
     -v "$run/INSTRUCTIONS:$RUNNER_INSTRUCTIONS:ro" \

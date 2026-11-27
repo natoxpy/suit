@@ -2,6 +2,7 @@
 #   suit plan [-C dir] [ls] [dir] [all|<status>]   list a project's plans
 #   suit plan [-C dir] approve <id> | all [status] [pattern]
 #   suit plan [-C dir] review <id>
+#   suit plan [-C dir] run <id>        run one plan now, headless (the dispatcher will call this)
 # A plan lives in $SUIT_PROJECTS/<project key>/plans/<id>.md. Files starting with _ are ignored.
 # The format is in plans-template/_template.md.
 
@@ -216,9 +217,107 @@ suit_plan_review() {
   echo "approved ${f##*/}"
 }
 
+# suit_plan_model_allowed AGENT MODEL   succeeds if MODEL may be used by plans for AGENT.
+# The list is SUIT_MODELS_<agent> in suit.env (space-separated); unset or empty = no limit.
+# An empty MODEL (the agent's own default) is always allowed.
+suit_plan_model_allowed() {
+  local var="SUIT_MODELS_$1" m
+  [[ -n $2 && -n ${!var:-} ]] || return 0         # ${!var}: the value of the variable named in var
+  for m in ${!var}; do
+    [[ $m == "$2" ]] && return 0
+  done
+  return 1
+}
+
+# suit_plan_run ROOT PLANS <id>   runs one plan headless, if it is allowed to run now:
+# queued and read-only without internet, or approved (and unchanged since). The agent fills in
+# the plan's Results and status; if it stops without doing so, the plan is marked failed.
+suit_plan_run() {
+  local root="$1" plans="$2" f id problems dep st proj real agent cap logs log rc=0 flag=-r
+  local -a caps=() runargs=()
+  f="$(suit_plan_resolve "$plans" "${3:-}")" || return 1
+  id="${f##*/}"; id="${id%.md}"
+
+  problems="$(suit_plan_check "$f")"
+  [[ -z $problems ]] || { printf 'suit plan: %s is invalid:\n  %s\n' "$id" "$problems" >&2; return 1; }
+  suit_plan_read "$f"
+
+  case "$PLAN_status" in
+    queued)
+      if suit_plan_needs_approval; then
+        echo "suit plan: $id needs your approval first (mode rw or network open): suit plan review $id" >&2
+        return 1
+      fi ;;
+    approved)
+      if ! suit_plan_approved "$plans" "$f"; then
+        suit_plan_set_status "$f" draft
+        echo "suit plan: $id changed after it was approved (or was never approved); reset to draft. Review it: suit plan review $id" >&2
+        return 1
+      fi ;;
+    in-progress) echo "suit plan: $id is already running" >&2; return 1 ;;
+    *) echo "suit plan: $id is '$PLAN_status'; only queued or approved plans run" >&2; return 1 ;;
+  esac
+
+  for dep in ${PLAN_depends_on//[\[\],]/ }; do
+    st=""
+    if suit_plan_file_ok "$plans/$dep.md"; then
+      suit_plan_read "$plans/$dep.md"; st="$PLAN_status"
+    fi
+    [[ $st == done ]] || { echo "suit plan: $id waits on $dep (${st:-missing})" >&2; return 1; }
+  done
+  suit_plan_read "$f"                    # the dependency loop read other plans
+
+  agent="${PLAN_agent:-$SUIT_RUNNER}"
+  if ! suit_plan_model_allowed "$agent" "$PLAN_model"; then
+    echo "suit plan: $id asks for model '$PLAN_model', which is not in SUIT_MODELS_$agent" >&2
+    return 1
+  fi
+  read -r -a caps <<< "$PLAN_capabilities"
+  for cap in "${caps[@]}"; do
+    [[ $cap =~ ^[a-z0-9_]+$ ]] && suit_cap_dir "$cap" >/dev/null ||
+      { echo "suit plan: $id needs unknown capability '$cap'. See: suit list" >&2; return 1; }
+  done
+
+  # project: is a folder inside the project root (usually "."), never an outside path.
+  proj="${PLAN_project:-.}"
+  [[ $proj != /* && $proj != "~"* ]] || { echo "suit plan: $id: project: must be relative" >&2; return 1; }
+  real="$(realpath -e -- "$root/$proj" 2>/dev/null)" && [[ -d $real ]] ||
+    { echo "suit plan: $id: no folder '$proj' in $root" >&2; return 1; }
+  [[ $real == "$root" || $real == "$root"/* ]] ||
+    { echo "suit plan: $id: project '$proj' is outside $root" >&2; return 1; }
+
+  [[ ${PLAN_mode:-ro} == rw ]] && flag=-w
+  runargs=(-a "$agent" -n "${PLAN_network:-model}" "$flag")
+  [[ -n $PLAN_model ]] && runargs+=(-m "$PLAN_model")
+  [[ -n $PLAN_effort ]] && runargs+=(-e "$PLAN_effort")
+  runargs+=("${caps[@]}" "$real"
+    "Execute the plan in /plans/$id.md. Follow the plan rules in your instructions (\"Plans\"): when you stop, fill in its Results and set its status.")
+
+  logs="$(dirname "$plans")/logs"        # next to plans/, never mounted into a container
+  mkdir -p "$logs"
+  log="$logs/$id.log"
+  suit_plan_set_status "$f" in-progress
+  echo "$(date '+%F %T') $id: starting (${agent}${PLAN_model:+ $PLAN_model}, ${PLAN_mode:-ro}, network ${PLAN_network:-model}). Log: $log" | tee -a "$log"
+
+  # These locals are seen by suit_run (bash passes a caller's locals down), so no subshell is
+  # needed and suit's cleanup still removes the proxy and temp folders.
+  local SUIT_HEADLESS=1 SUIT_PLAN_ID="$id" SUIT_PLANS_DIR="$plans"
+  local SUIT_NAME="suit-plan-${id//[^a-zA-Z0-9_.-]/-}"
+  suit_run "${runargs[@]}" </dev/null >>"$log" 2>&1 || rc=$?
+
+  st=""
+  if suit_plan_file_ok "$f"; then suit_plan_read "$f"; st="$PLAN_status"; fi
+  if [[ $st == in-progress ]]; then
+    suit_plan_set_status "$f" failed
+    st="failed (the agent did not set a status)"
+  fi
+  echo "$(date '+%F %T') $id: finished, exit $rc, status ${st:-unknown}" | tee -a "$log"
+  return "$rc"
+}
+
 # suit plan [-C dir] <subcommand> ...
 suit_plan() {
-  local dir="" sub plans
+  local dir="" sub plans root
   if [[ ${1:-} == -C ]]; then
     (( $# >= 2 )) || { echo "suit plan: -C needs a directory" >&2; return 2; }
     dir="$2"; shift 2
@@ -230,7 +329,10 @@ suit_plan() {
     approve|review)
       plans="$(suit_plan_dir_of "$dir")" || return 1
       "suit_plan_$sub" "$plans" "$@" ;;
-    run) echo "suit plan: 'run' is not implemented yet." >&2; return 64 ;;
+    run)
+      plans="$(suit_plan_dir_of "$dir")" || return 1
+      root="$(realpath -e -- "${dir:-${SUIT_DEFAULT_DIR:-.}}")"
+      suit_plan_run "$root" "$plans" "$@" ;;
     *) suit_plan_ls ${dir:+"$dir"} "$sub" "$@" ;;   # suit plan all, suit plan ~/proj queued
   esac
 }

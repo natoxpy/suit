@@ -6,6 +6,8 @@ RUNNER_INSTRUCTIONS=/home/node/.config/opencode/AGENTS.md
 # Hosts the agent needs in network mode 'model': the model server from opencode.json.example.
 # Add others (a cloud provider, say) with SUIT_NET_ALLOW in suit.env.
 RUNNER_HOSTS=(host.containers.internal)
+# Plan runs have nobody to answer permission prompts (see the claude runner for why this is ok).
+RUNNER_PLAN_FLAGS=(--auto)
 
 # runner_model_args HEADLESS MODEL EFFORT   fills RUNNER_MODEL_ARGS for -m/-e (either may be empty).
 # HEADLESS is "headless" or empty. Only 'opencode run' has --model; the effort is the model's
