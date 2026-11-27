@@ -8,7 +8,8 @@ RUNNER_INSTRUCTIONS=/home/node/.config/opencode/AGENTS.md
 # Add others (a cloud provider, say) with SUIT_NET_ALLOW in suit.env.
 RUNNER_HOSTS=(host.containers.internal)
 # Plan runs have nobody to answer permission prompts (see the claude runner for why this is ok).
-RUNNER_PLAN_FLAGS=(--auto)
+# --format json: every step goes to the plan's log as a JSON line (see `suit plan log`).
+RUNNER_PLAN_FLAGS=(--auto --format json)
 # The login file (from /connect), so a plan run can save a login it refreshed (see state.sh).
 RUNNER_CREDENTIALS=(share/opencode/auth.json)
 

@@ -28,7 +28,7 @@ test_plan_run_command_line() {
   local call
   call="$(agent_call)"
   assert_contains "$call" "--name suit-plan-a"
-  assert_contains "$call" "opencode run --auto Execute the plan in /plans/a.md"
+  assert_contains "$call" "opencode run --auto --format json Execute the plan in /plans/a.md"
   assert_contains "$call" "-v $P:/workspace:ro"
   assert_contains "$call" "--network suit-internal" # plans default to model, whatever SUIT_NET says
 }
@@ -39,7 +39,7 @@ test_plan_agent_model_effort_and_network() {
   SUIT_NET=open suit plan -C "$P" run a >/dev/null
   local call
   call="$(agent_call)"
-  assert_contains "$call" "claude -p --model sonnet --effort low --dangerously-skip-permissions"
+  assert_contains "$call" "claude -p --model sonnet --effort low --dangerously-skip-permissions --output-format stream-json --verbose"
   assert_contains "$call" "--network=none"
 }
 

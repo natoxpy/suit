@@ -270,6 +270,7 @@ suit_doctor_plans() {
   for t in flock awk sha256sum stat realpath; do
     command -v "$t" >/dev/null 2>&1 || suit_bad "missing tool: $t"
   done
+  suit_have_jq || suit_warn "jq is not installed: suit plan log can only show raw JSON (sudo pacman -S jq)"
   for t in plan-wait plan-new; do
     [[ -x $SUIT_LIB/tools/$t ]] || suit_bad "$SUIT_LIB/tools/$t is missing or not executable"
   done

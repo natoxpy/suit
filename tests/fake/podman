@@ -9,6 +9,7 @@
 # acts out $FAKE_AGENT on that plan:
 #   done (default) | failed | blocked: set that status    none: leave the status alone
 #   slow:N: wait N seconds (or until stopped), then done
+# FAKE_EVENTS=FILE: the agent prints FILE (JSON events, like the real agents in plan runs).
 # Overlay mounts (-v SRC:DST:O,upperdir=UPPER,...) are acted out on the UPPER folder:
 #   FAKE_STATE_WRITE=1     the agent writes a transcript.jsonl into every overlay
 #   FAKE_REFRESH=REL       the agent rewrites SRC/REL (a login file) in UPPER/REL
@@ -129,6 +130,7 @@ case "${1:-}" in
     done
     [[ $* =~ plan\ in\ /plans/([^ ]+)\.md ]] && id="${BASH_REMATCH[1]}"
     rc=0
+    [[ -n ${FAKE_EVENTS:-} ]] && cat "$FAKE_EVENTS"
     if [[ -n $plans && -n $id ]]; then
       act="${FAKE_AGENT:-done}"
       if [[ $act == slow:* ]]; then

@@ -9,7 +9,9 @@ RUNNER_INSTRUCTIONS=/home/node/.claude/CLAUDE.md
 RUNNER_HOSTS=(api.anthropic.com)
 # Plan runs have nobody to answer permission prompts. The container is the sandbox: the
 # plan's mode and network (and your approval for rw/open) are the real limits.
-RUNNER_PLAN_FLAGS=(--dangerously-skip-permissions)
+# --output-format stream-json --verbose: every step goes to the plan's log as a JSON line,
+# which `suit plan log` shows readably.
+RUNNER_PLAN_FLAGS=(--dangerously-skip-permissions --output-format stream-json --verbose)
 # The login file, so a plan run can save a login it refreshed (see state.sh).
 RUNNER_CREDENTIALS=(config/.credentials.json)
 

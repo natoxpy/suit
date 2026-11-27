@@ -5,6 +5,7 @@
 #   suit plan [-C dir] run <id>        run one plan now, headless (the dispatcher will call this)
 #   suit plan [-C dir] archive [days]  move done plans older than that into plans/archive/
 #   suit plan [-C dir] stop <id>       stop a running plan (it becomes failed: stopped by user)
+#   suit plan [-C dir] log <id> [--full]   what the plan's agent did, readable (needs jq)
 # A plan lives in $SUIT_PROJECTS/<project key>/plans/<id>.md. Files starting with _ are ignored.
 # The format is in plans-template/_template.md.
 
@@ -520,7 +521,7 @@ suit_plan() {
   (($#)) && shift
   case "$sub" in
     ls | list) suit_plan_ls ${dir:+"$dir"} "$@" ;;
-    approve | review | archive | stop)
+    approve | review | archive | stop | log)
       plans="$(suit_plan_dir_of "$dir")" || return 1
       "suit_plan_$sub" "$plans" "$@"
       ;;
@@ -716,6 +717,8 @@ suit_plan_archive_dir() {
 # SUIT_PLAN_ARCHIVE_DAYS, else 14; 0 = all done plans) into plans/archive/ and forgets their
 # approvals. They still count as done for depends_on. Undo: move a file back.
 suit_plan_archive() {
+  local logs
+  logs="$(dirname "$1")/logs"
   local plans="$1" days="${2:-${SUIT_PLAN_ARCHIVE_DAYS:-14}}" arch ad f id cutoff moved=0
   [[ $days =~ ^[0-9]+$ ]] || {
     echo "usage: suit plan archive [days]" >&2
@@ -737,8 +740,47 @@ suit_plan_archive() {
     fi
     mv -- "$f" "$arch/$id.md"
     rm -f -- "$ad/$id"
+    if [[ -f $logs/$id.log ]]; then # its log goes along
+      mkdir -p "$logs/archive"
+      mv -- "$logs/$id.log" "$logs/archive/$id.log"
+    fi
     echo "archived $id"
     moved=$((moved + 1))
   done
   echo "$moved plan(s) archived (done, unchanged for $days days or more) into $arch"
+}
+
+# suit_have_jq   succeeds if jq is installed on this host (suit plan log needs it to be readable)
+suit_have_jq() { command -v jq >/dev/null 2>&1; }
+
+# suit_plan_log PLANS <id> [--full]   shows what a plan's agent did: commands, files read and
+# changed, errors, its answer and the cost. Plan runs log the agent's events as JSON lines;
+# plan-log.jq turns them into readable lines. --full: whole tool outputs instead of 3 lines.
+# Works for archived plans too. Without jq it shows the raw log.
+suit_plan_log() {
+  local plans="$1" f id log full=0 logs a
+  shift
+  local -a rest=()
+  for a in "$@"; do
+    if [[ $a == --full ]]; then full=1; else rest+=("$a"); fi
+  done
+  ((${#rest[@]} == 1)) || { echo "usage: suit plan log <id> [--full]" >&2; return 2; }
+  logs="$(dirname "$plans")/logs"
+  if f="$(suit_plan_resolve "$plans" "${rest[0]}" 2>/dev/null)"; then
+    id="${f##*/}"
+    id="${id%.md}"
+    log="$logs/$id.log"
+  elif [[ -f $logs/archive/${rest[0]%.md}.log ]]; then # an archived plan: give its whole id
+    log="$logs/archive/${rest[0]%.md}.log"
+  else
+    suit_plan_resolve "$plans" "${rest[0]}" >/dev/null # says why
+    return 1
+  fi
+  [[ -f $log ]] || { echo "suit plan: no log yet for ${log##*/}: the plan has not run" >&2; return 1; }
+  if ! suit_have_jq; then
+    echo "(raw log: install jq to read it easily: sudo pacman -S jq)" >&2
+    cat -- "$log"
+    return 0
+  fi
+  jq -Rr --argjson full "$full" -f "$SUIT_LIB/plan-log.jq" -- "$log"
 }
