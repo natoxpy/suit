@@ -238,7 +238,7 @@ suit_doctor_net() {
 # suit_doctor_plans   host checks for plans and the dispatcher (no containers)
 suit_doctor_plans() {
   local t perm rf root key plans f id n_bad=0 n_stuck=0 n_link=0 n_orph=0 a now
-  local -a gone=() moved=()
+  local -a gone=() moved=() orphans=()
   local -A info=()
   echo
   echo "plans and dispatcher"
@@ -289,7 +289,10 @@ suit_doctor_plans() {
     for a in "$SUIT_GUARD/approvals/$key"/*; do
       [[ -f $a ]] || continue
       id="${a##*/}"
-      [[ -e $plans/$id.md || -e $plans/archive/$id.md ]] || n_orph=$(( n_orph + 1 ))
+      if [[ ! -e $plans/$id.md && ! -e $plans/archive/$id.md ]]; then
+        n_orph=$(( n_orph + 1 ))
+        orphans+=("$a")
+      fi
     done
   done
   if (( ${#gone[@]} )); then
@@ -301,7 +304,10 @@ suit_doctor_plans() {
   (( n_bad == 0 ))   || suit_warn "$n_bad plan(s) with an invalid header (see: suit plan ls, INVALID)"
   (( n_stuck == 0 )) || suit_warn "$n_stuck plan(s) in-progress with no container (a dispatcher sets them to failed)"
   (( n_link == 0 ))  || suit_warn "$n_link symlink(s) in plans folders (ignored by suit; an agent may have planted them)"
-  (( n_orph == 0 ))  || suit_warn "$n_orph approval(s) whose plan is gone (harmless; they are in $SUIT_GUARD/approvals)"
+  if (( n_orph )); then
+    suit_warn "$n_orph approval(s) whose plan is gone (harmless; delete them with rm):"
+    for a in "${orphans[@]}"; do printf '         %s\n' "$a"; done
+  fi
   if (( ${#gone[@]} + ${#moved[@]} + n_bad + n_stuck + n_link + n_orph == 0 )); then
     suit_ok "projects and plans look consistent"
   fi
