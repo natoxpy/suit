@@ -207,6 +207,7 @@ suit_run() {
     -v "$pdata/scratch:/scratch" \
     -v "$plans:/plans" -v "$SUIT_LIB/plans-template/_template.md:/plans/_template.md:ro" \
     -v "$SUIT_LIB/tools/plan-wait:/usr/local/bin/plan-wait:ro" \
+    -v "$SUIT_LIB/tools/plan-new:/usr/local/bin/plan-new:ro" \
     "${shots[@]}" \
     "${RUNNER_MOUNTS[@]}" \
     -v "$run/INSTRUCTIONS:$RUNNER_INSTRUCTIONS:ro" \

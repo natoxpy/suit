@@ -1,0 +1,31 @@
+#!/usr/bin/env bash
+# plan-new <short-name>   (runs inside a suit container)
+# Creates /plans/<today>-<short-name>.md from the template and prints its path; edit that file.
+# Never overwrites a plan: if the name is taken it adds -2, -3, ...
+set -euo pipefail
+plans="${PLAN_NEW_DIR:-/plans}"
+name="${1:-}"
+
+if [[ ! $name =~ ^[a-z0-9][a-z0-9-]{0,59}$ ]]; then
+  echo "usage: plan-new <short-name>   (lowercase letters, digits and -, e.g. fix-readme)" >&2
+  exit 1
+fi
+template="$plans/_template.md"
+[[ -s $template ]] || { echo "plan-new: no template at $template" >&2; exit 1; }
+
+base="$(date +%F)-$name"
+id="$base"
+n=1
+# set -C (noclobber): '>' refuses to overwrite an existing file. So creating the empty file IS
+# the check that the name is free, even if another agent picks the same name at the same moment.
+set -C
+until { : > "$plans/$id.md"; } 2>/dev/null; do
+  n=$(( n + 1 ))
+  (( n <= 99 )) || { echo "plan-new: too many plans named $base" >&2; exit 1; }
+  id="$base-$n"
+done
+set +C
+
+# The file is ours now: fill it from the template, with the right id.
+sed "s/^id:.*/id: $id/" "$template" > "$plans/$id.md"
+echo "$plans/$id.md"
