@@ -15,7 +15,8 @@ SUIT_IMAGE_PREFIX="${SUIT_IMAGE_PREFIX:-localhost/suit}"   # images: <prefix>-ba
 SUIT_RUNNER="${SUIT_RUNNER:-opencode}"                      # default agent
 SUIT_DEFAULT_DIR="${SUIT_DEFAULT_DIR:-}"                    # empty = current directory
 SUIT_SCREENSHOTS="${SUIT_SCREENSHOTS:-}"                    # optional, mounted read-only at /screenshots
-SUIT_NET="${SUIT_NET:-open}"                                # network: open | none (model comes next, then becomes the default)
+SUIT_NET="${SUIT_NET:-model}"                               # network: model (allowed hosts only) | open | none
+SUIT_NET_ALLOW="${SUIT_NET_ALLOW:-}"                        # extra hosts for 'model', space-separated
 
 # Everything suit creates at runtime sits under $SUIT_DATA.
 SUIT_PROJECTS="$SUIT_DATA/projects"     # per project: plans/ scratch/ state/

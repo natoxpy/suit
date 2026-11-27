@@ -3,6 +3,9 @@
 RUNNER_INTERACTIVE=(opencode --standalone)
 RUNNER_HEADLESS=(opencode run)
 RUNNER_INSTRUCTIONS=/home/node/.config/opencode/AGENTS.md
+# Hosts the agent needs in network mode 'model': the model server from opencode.json.example.
+# Add others (a cloud provider, say) with SUIT_NET_ALLOW in suit.env.
+RUNNER_HOSTS=(host.containers.internal)
 
 # Called before launch. $1 is a private per-run folder (removed afterwards).
 # Must fill RUNNER_MOUNTS. May write files into $1.

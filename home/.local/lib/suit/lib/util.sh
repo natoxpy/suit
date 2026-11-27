@@ -1,12 +1,18 @@
 # util.sh: small helpers.
 
-# Temp folders to delete when suit exits. Add one with: SUIT_CLEANUP+=("$dir")
-SUIT_CLEANUP=()
+# Things to remove when suit exits. Add with: SUIT_CLEANUP+=("$dir")
+SUIT_CLEANUP=()              # temp folders
+SUIT_CLEANUP_CONTAINERS=()   # helper containers (the network proxy)
 
-# suit_cleanup   deletes everything in SUIT_CLEANUP. bin/suit runs it on EXIT (see its trap).
+# suit_cleanup   removes everything listed above. bin/suit runs it on EXIT (see its trap).
+# Containers go first: they may still use files in the temp folders.
 suit_cleanup() {
-  (( ${#SUIT_CLEANUP[@]} )) || return 0
-  rm -rf -- "${SUIT_CLEANUP[@]}"
+  if (( ${#SUIT_CLEANUP_CONTAINERS[@]} )); then
+    engine rm -f -t 0 "${SUIT_CLEANUP_CONTAINERS[@]}" >/dev/null 2>&1 || true
+  fi
+  if (( ${#SUIT_CLEANUP[@]} )); then
+    rm -rf -- "${SUIT_CLEANUP[@]}"
+  fi
 }
 
 # suit_project_key DIR   ->  <folder-name>-<6 hex of the path hash>  (same scheme as the old plans folders)

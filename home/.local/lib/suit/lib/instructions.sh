@@ -2,7 +2,7 @@
 # (mounted at the runner's RUNNER_INSTRUCTIONS path: AGENTS.md, CLAUDE.md, ...).
 
 # suit_instructions <ro|rw> [rel|STATE ...]
-# Reads SUIT_MOUNT_NOTES (array), caps (array), net and RUNNER_DIR from the caller. Prints to stdout.
+# Reads SUIT_MOUNT_NOTES (array), caps (array), net, nethosts (array) and RUNNER_DIR from the caller. Prints to stdout.
 suit_instructions() {
   local mode="$1" n base
   shift
@@ -29,6 +29,15 @@ suit_instructions() {
   case "$net" in
     open) printf 'Internet works. Host services are at host.containers.internal.\n\n' ;;
     none) printf 'No network at all. Do not try to download anything or reach any host; say so if the task needs it.\n\n' ;;
+    model)
+      printf 'No direct internet. Only these hosts are reachable, through the proxy in HTTP_PROXY/HTTPS_PROXY (most tools use it on their own):\n'
+      if (( ${#nethosts[@]} )); then
+        for n in "${nethosts[@]}"; do printf -- '- %s\n' "$n"; done
+      else
+        printf -- '- (none)\n'
+      fi
+      printf 'Everything else is blocked. If the task needs another site, say so: the user can relaunch with `suit -n open`.\n\n'
+      ;;
   esac
 
   base="$SUIT_CONFIG/notes/base.md"                 # your copy wins over the shipped one

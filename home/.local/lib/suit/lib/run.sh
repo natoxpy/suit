@@ -30,6 +30,7 @@ suit_load_runner() {
   fi
   RUNNER_NAME="$name"
   RUNNER_DIR="$SUIT_LIB/runners/$name"
+  RUNNER_HOSTS=()                # optional in runner.sh: hosts the agent needs in network mode 'model'
   # shellcheck disable=SC1090
   source "$f"
 }
@@ -59,7 +60,7 @@ suit_mount_refused() {
 # Defaults: opencode, read-only, current directory (or SUIT_DEFAULT_DIR).
 suit_run() {
   local mode=ro exec=0 dir="" real why agent="$SUIT_RUNNER" net="$SUIT_NET" spec m p abs rel key run img hint rc=0
-  local -a subs=() subnotes=() submounts=() args=() tty=() extra=() cmd=() caps=() netflags=()
+  local -a subs=() subnotes=() submounts=() args=() tty=() extra=() cmd=() caps=() netflags=() nethosts=()
   local -a SUIT_MOUNT_NOTES=() RUNNER_MOUNTS=()
 
   while (( $# )); do
@@ -71,7 +72,7 @@ suit_run() {
         (( $# >= 2 )) || { echo "suit run: $1 needs a name" >&2; return 2; }
         agent="$2"; shift ;;
       -n|--net)
-        (( $# >= 2 )) || { echo "suit run: $1 needs a mode (open, none)" >&2; return 2; }
+        (( $# >= 2 )) || { echo "suit run: $1 needs a mode (model, open, none)" >&2; return 2; }
         net="$2"; shift ;;
       -R|--ro-dir|-W|--rw-dir)
         (( $# >= 2 )) || { echo "suit run: $1 needs a path" >&2; return 2; }
@@ -91,10 +92,9 @@ suit_run() {
   done
 
   case "$net" in
-    open) ;;
+    model|open) ;;
     none) netflags=(--network=none) ;;
-    model) echo "suit run: network mode 'model' is not implemented yet. Use open or none." >&2; return 1 ;;
-    *) echo "suit run: unknown network mode '$net' (use open or none)" >&2; return 2 ;;
+    *) echo "suit run: unknown network mode '$net' (use model, open or none)" >&2; return 2 ;;
   esac
 
   dir="${dir:-${SUIT_DEFAULT_DIR:-.}}"
@@ -126,6 +126,11 @@ suit_run() {
   fi
   engine image exists "$img" 2>/dev/null || {
     echo "suit run: image $img not built. Run: $hint" >&2; return 1; }
+  if [[ $net == model ]]; then
+    engine image exists "$SUIT_IMAGE_PREFIX-proxy" 2>/dev/null || {
+      echo "suit run: image $SUIT_IMAGE_PREFIX-proxy not built (needed for network mode 'model'). Run: suit rebuild proxy" >&2
+      return 1; }
+  fi
 
   suit_make_dirs
   key="$(suit_project_key "$dir")"
@@ -142,6 +147,11 @@ suit_run() {
   if [[ -n "${SUIT_SCREENSHOTS:-}" && -d "$SUIT_SCREENSHOTS" ]]; then
     shots=(-v "$SUIT_SCREENSHOTS:/screenshots:ro")
     SUIT_MOUNT_NOTES+=("/screenshots: the user's screenshots (read-only). Refer to them by path.")
+  fi
+
+  if [[ $net == model ]]; then
+    suit_net_hosts > "$run/allowed-hosts"
+    mapfile -t nethosts < "$run/allowed-hosts"
   fi
 
   suit_instructions "$mode" "${subnotes[@]}" > "$run/INSTRUCTIONS"
@@ -162,6 +172,13 @@ suit_run() {
   [[ -n "${SUIT_NAME:-}" ]] && extra+=(--name "$SUIT_NAME")
 
   suit_harden_flags
+  if [[ $net == model ]]; then
+    suit_net_proxy "$run"
+    # Both spellings: some tools read only the upper-case names, others only the lower-case.
+    netflags=(--network "$SUIT_NET_INTERNAL"
+      -e "HTTP_PROXY=$SUIT_PROXY" -e "HTTPS_PROXY=$SUIT_PROXY" -e "NO_PROXY=localhost,127.0.0.1"
+      -e "http_proxy=$SUIT_PROXY" -e "https_proxy=$SUIT_PROXY" -e "no_proxy=localhost,127.0.0.1")
+  fi
   engine run "${tty[@]}" --rm "${extra[@]}" "${SUIT_HARDEN[@]}" "${netflags[@]}" \
     -e TERM=xterm-256color -e COLORTERM=truecolor -e LANG=C.UTF-8 \
     -v "$dir:/workspace:$mode" "${submounts[@]}" \

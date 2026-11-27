@@ -54,14 +54,14 @@ suit_list() {
   suit_list_images
 }
 
-# suit_list_images   prints the images suit has built (not the base or the shared mix layers)
+# suit_list_images   prints the images suit has built (not the base, the proxy or the shared mix layers)
 suit_list_images() {
   command -v "$SUIT_ENGINE" >/dev/null 2>&1 || return 0
   suit_engine_env
   local repo size rest agent key label stale shown=0
   while read -r repo size; do
     rest="${repo#"$SUIT_IMAGE_PREFIX"-}"
-    [[ $rest != "$repo" && $rest != base && $rest != mix-* ]] || continue
+    [[ $rest != "$repo" && $rest != base && $rest != proxy && $rest != mix-* ]] || continue
     agent="${rest%%-*}"
     if [[ $rest == *-* ]]; then
       key="${rest#*-}"

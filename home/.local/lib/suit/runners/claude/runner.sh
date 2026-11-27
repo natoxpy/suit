@@ -3,6 +3,9 @@
 RUNNER_INTERACTIVE=(claude)
 RUNNER_HEADLESS=(claude -p)
 RUNNER_INSTRUCTIONS=/home/node/.claude/CLAUDE.md
+# Hosts the agent needs in network mode 'model'. A starting list: if something fails,
+# look for refused hosts in ~/.local/share/suit/logs/proxy.log. Log in once with -n open.
+RUNNER_HOSTS=(api.anthropic.com)
 
 # Called before launch. $1 is a private per-run folder (removed afterwards).
 # Must fill RUNNER_MOUNTS.

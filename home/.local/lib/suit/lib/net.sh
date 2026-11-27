@@ -1,0 +1,47 @@
+# net.sh: network modes for containers.
+#   open    podman's default network: internet and host services
+#   none    no network at all
+#   model   only the allowed hosts, through a per-run proxy. The agent sits on a network
+#           with no way out; the proxy sits on that one and on a normal one.
+
+SUIT_NET_INTERNAL=suit-internal   # no route out: model-mode containers join only this one
+SUIT_NET_EGRESS=suit-egress       # normal network with internet: only the proxy joins it
+
+# suit_net_networks   creates the two networks the first time they are needed.
+suit_net_networks() {
+  engine network exists "$SUIT_NET_INTERNAL" 2>/dev/null ||
+    engine network create --internal "$SUIT_NET_INTERNAL" >/dev/null
+  engine network exists "$SUIT_NET_EGRESS" 2>/dev/null ||
+    engine network create "$SUIT_NET_EGRESS" >/dev/null
+}
+
+# suit_net_hosts   prints the allowed hosts, one per line, sorted:
+# the runner's RUNNER_HOSTS plus yours from SUIT_NET_ALLOW (space-separated).
+suit_net_hosts() {
+  local -a mine=()
+  read -r -a mine <<< "${SUIT_NET_ALLOW:-}"
+  (( ${#RUNNER_HOSTS[@]} + ${#mine[@]} )) || return 0
+  printf '%s\n' "${RUNNER_HOSTS[@]}" "${mine[@]}" | sort -u
+}
+
+# suit_net_proxy RUN   starts this run's proxy, allowing the hosts in RUN/allowed-hosts.
+# Sets SUIT_PROXY to its address (http://IP:8888). The proxy is removed when suit exits.
+# Needs SUIT_HARDEN (suit_harden_flags) to be filled first.
+suit_net_proxy() {
+  local run="$1" name ip
+  name="suit-proxy-${run##*.}"      # run.Ab12Cd -> suit-proxy-Ab12Cd
+  mkdir -p "$SUIT_DATA/logs"
+  suit_net_networks
+
+  SUIT_CLEANUP_CONTAINERS+=("$name")
+  engine run -d --rm --name "$name" "${SUIT_HARDEN[@]}" \
+    --network "$SUIT_NET_EGRESS" --network "$SUIT_NET_INTERNAL" \
+    -v "$run/allowed-hosts:/etc/tinyproxy/filter:ro" \
+    -v "$SUIT_DATA/logs:/log" \
+    "$SUIT_IMAGE_PREFIX-proxy" >/dev/null
+
+  # Use the proxy's address on the internal network, so the agent needs no DNS.
+  ip="$(engine inspect --format "{{(index .NetworkSettings.Networks \"$SUIT_NET_INTERNAL\").IPAddress}}" "$name")"
+  [[ -n $ip ]] || { echo "suit run: could not find the proxy's address" >&2; return 1; }
+  SUIT_PROXY="http://$ip:8888"
+}

@@ -11,6 +11,8 @@ are not implemented yet.
 - Runtime data lives in `~/.local/share/suit`; your settings in `~/.config/suit/suit.env`
   (start from `suit.env.example`).
 - Container engine: podman (rootless). Set `SUIT_ENGINE` to change it.
+- Network: by default an agent reaches only its model (and hosts in `SUIT_NET_ALLOW`) through a
+  small proxy. `suit -n open` gives full internet, `suit -n none` no network.
 
 ## Install
     ./install.sh
