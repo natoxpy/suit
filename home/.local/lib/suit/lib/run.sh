@@ -138,6 +138,8 @@ suit_run() {
   fi
   engine image exists "$img" 2>/dev/null || {
     echo "suit run: image $img not built. Run: $hint" >&2; return 1; }
+  why="$(suit_image_stale_reason "$img")"
+  if [[ -n $why ]]; then echo "suit run: note: image $img is stale ($why). Rebuild: $hint" >&2; fi
   if [[ $net == model ]]; then
     engine image exists "$SUIT_IMAGE_PREFIX-proxy" 2>/dev/null || {
       echo "suit run: image $SUIT_IMAGE_PREFIX-proxy not built (needed for network mode 'model'). Run: suit rebuild proxy" >&2

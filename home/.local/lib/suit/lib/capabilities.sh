@@ -58,10 +58,15 @@ suit_list() {
 suit_list_images() {
   command -v "$SUIT_ENGINE" >/dev/null 2>&1 || return 0
   suit_engine_env
-  local repo size rest agent key label stale shown=0
+  local repo size rest agent key label stale why shown=0 shared="" anystale=0
   while read -r repo size; do
     rest="${repo#"$SUIT_IMAGE_PREFIX"-}"
-    [[ $rest != "$repo" && $rest != base && $rest != proxy && $rest != mix-* ]] || continue
+    [[ $rest != "$repo" && $rest != mix-* ]] || continue
+    if [[ $rest == base || $rest == proxy ]]; then       # not listed, but say if they are stale
+      why="$(suit_image_stale_reason "$repo")"
+      if [[ -n $why ]]; then shared+="${shared:+, }$rest ($why)"; fi
+      continue
+    fi
     agent="${rest%%-*}"
     if [[ $rest == *-* ]]; then
       key="${rest#*-}"
@@ -72,9 +77,17 @@ suit_list_images() {
     (( shown )) || { echo; echo "Built images (agent + capabilities)"; shown=1; }
 
     stale=""
-    suit_image_stale "$repo" && stale="  (stale: run suit rebuild)"
+    why="$(suit_image_stale_reason "$repo")"
+    if [[ -n $why ]]; then stale="  (stale: $why)"; anystale=1; fi
     printf '  %-34s %s%s\n' "$label" "$size" "$stale"
   done < <(engine images --format '{{.Repository}} {{.Size}}' 2>/dev/null | sort)
+  if [[ -n $shared ]]; then
+    echo
+    echo "Stale shared images: $shared"
+  fi
+  if (( anystale )) || [[ -n $shared ]]; then
+    echo "Rebuild stale images with: suit rebuild"
+  fi
   return 0
 }
 

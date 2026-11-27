@@ -6,6 +6,18 @@ suit_mix_key() {
   printf '%s\n' "$@" | sort -u | paste -sd-
 }
 
+# suit_mix_dockerfile CAP...   prints the Dockerfile of a mix: the base plus each capability's
+# fragment, sorted. The same text gives the same hash, which is how a changed fragment is noticed.
+suit_mix_dockerfile() {
+  local name dir
+  echo "FROM $SUIT_IMAGE_PREFIX-base"
+  for name in $(printf '%s\n' "$@" | sort -u); do
+    dir="$(suit_cap_dir "$name")" || return 1
+    printf '\n# capability: %s\n' "$name"
+    cat "$dir/Dockerfile"
+  done
+}
+
 suit_mix() {
   local agent="$SUIT_RUNNER" name key mixed ctx base_id rc=0
   local -a caps=()
@@ -38,17 +50,11 @@ suit_mix() {
   ctx="$(mktemp -d "$SUIT_TMP/mix.XXXXXX")"
   SUIT_CLEANUP+=("$ctx")
 
-  {
-    echo "FROM $SUIT_IMAGE_PREFIX-base"
-    for name in $(printf '%s\n' "${caps[@]}" | sort -u); do
-      printf '\n# capability: %s\n' "$name"
-      cat "$(suit_cap_dir "$name")/Dockerfile"
-    done
-  } > "$ctx/Dockerfile"
+  suit_mix_dockerfile "${caps[@]}" > "$ctx/Dockerfile"
 
-  suit_build "$mixed" "$ctx" --label "suit.base=$base_id" || rc=$?
+  suit_build mix "$mixed" "$ctx" --label "suit.base=$base_id" || rc=$?
   if (( rc == 0 )); then
-    suit_build "$SUIT_IMAGE_PREFIX-$agent-$key" "$SUIT_LIB/runners/$agent" \
+    suit_build runner "$SUIT_IMAGE_PREFIX-$agent-$key" "$SUIT_LIB/runners/$agent" \
       --label "suit.base=$base_id" --build-arg "BASE=$mixed" || rc=$?
   fi
   return "$rc"
@@ -89,13 +95,48 @@ suit_base_id() {
   engine image inspect --format '{{.Id}}' "$SUIT_IMAGE_PREFIX-base" 2>/dev/null
 }
 
-# suit_image_stale IMAGE   succeeds if IMAGE was built on a different base than the current one.
-# Images built before this feature have no label, so they count as stale once.
+# suit_image_stale_reason IMAGE   prints why IMAGE should be rebuilt, or nothing if it is current:
+#   base changed            built on an older base image
+#   <agent> changed         the runner's Dockerfile (or a file it COPYs) changed
+#   capabilities changed    a capability's Dockerfile changed (or one is gone)
+#   build files changed     for the base and the proxy themselves (Dockerfile or a COPY'd file)
+# Images built before these labels existed count as stale once.
+suit_image_stale_reason() {
+  local img="$1" rest agent key want hbase hrun hmix hown cur
+  local -a caps=()
+  rest="${img#"$SUIT_IMAGE_PREFIX"-}"
+  # One inspect for all labels. '|' separates them: read would merge empty fields split on spaces.
+  IFS='|' read -r hbase hrun hmix hown < <(engine image inspect --format \
+    '{{index .Labels "suit.base"}}|{{index .Labels "suit.inputs.runner"}}|{{index .Labels "suit.inputs.mix"}}|{{index .Labels "suit.inputs.'"${rest%%-*}"'"}}' \
+    "$img" 2>/dev/null) || return 0
+
+  case "$rest" in
+    base|proxy)
+      [[ $hown == "$(suit_inputs_hash "$SUIT_LIB/$rest")" ]] || echo "build files changed"
+      [[ $rest == base ]] && return 0 ;;
+  esac
+  want="$(suit_base_id)" || return 0
+  if [[ $hbase != "$want" ]]; then echo "base changed"; return 0; fi
+  [[ $rest == proxy ]] && return 0
+
+  agent="${rest%%-*}"
+  if [[ -f $SUIT_LIB/runners/$agent/Dockerfile && $hrun != "$(suit_inputs_hash "$SUIT_LIB/runners/$agent")" ]]; then
+    echo "$agent changed"; return 0
+  fi
+  if [[ $rest == *-* ]]; then
+    key="${rest#*-}"
+    IFS=- read -r -a caps <<< "$key"
+    cur="$(suit_mix_dockerfile "${caps[@]}" 2>/dev/null | sha256sum | cut -d' ' -f1)"
+    if ! suit_mix_dockerfile "${caps[@]}" >/dev/null 2>&1 || [[ $hmix != "$cur" ]]; then
+      echo "capabilities changed"
+    fi
+  fi
+  return 0
+}
+
+# suit_image_stale IMAGE   succeeds if IMAGE should be rebuilt (see suit_image_stale_reason)
 suit_image_stale() {
-  local have want
-  want="$(suit_base_id)" || return 1
-  have="$(engine image inspect --format '{{index .Labels "suit.base"}}' "$1" 2>/dev/null)" || return 1
-  [[ $have != "$want" ]]
+  [[ -n "$(suit_image_stale_reason "$1")" ]]
 }
 
 # suit_mix_images   prints the names of the mix images you built (suit-<agent>-<caps>)
@@ -109,7 +150,7 @@ suit_mix_images() {
   return 0
 }
 
-# suit_rebuild_mixes   rebuild every mix whose base has changed (with --fresh: every mix)
+# suit_rebuild_mixes   rebuild every stale mix (with --fresh: every mix)
 suit_rebuild_mixes() {
   local repo rest agent key
   local -a caps=()

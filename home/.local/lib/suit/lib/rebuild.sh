@@ -5,14 +5,42 @@
 #   --fresh  ignore the build cache so packages really update, fetch a newer archlinux image,
 #            rebuild every mix (not only the stale ones), then delete the old image layers.
 
-# suit_build TAG DIR [flags...]   builds DIR/Dockerfile as TAG. With --fresh, adds --no-cache.
-# Every image suit builds goes through here.
+# suit_inputs DIR   prints the files an image built from DIR/Dockerfile is made of: the
+# Dockerfile and whatever it COPYs or ADDs. Files the image does not contain (runner.sh,
+# models.md, description) are left out, so editing them does not make an image stale.
+suit_inputs() {
+  local dir="$1" src
+  printf '%s\n' "$dir/Dockerfile"
+  while read -r src; do
+    if [[ -d $dir/$src ]]; then
+      find "$dir/$src" -type f | sort
+    elif [[ -f $dir/$src ]]; then
+      printf '%s\n' "$dir/$src"
+    fi
+  done < <(awk 'toupper($1) == "COPY" || toupper($1) == "ADD" {
+                  for (i = 2; i < NF; i++) if ($i !~ /^--/) print $i   # sources; the last word is the target
+                }' "$dir/Dockerfile")
+}
+
+# suit_inputs_hash DIR   prints the sha256 of the contents of those files
+suit_inputs_hash() {
+  local -a files=()
+  mapfile -t files < <(suit_inputs "$1")
+  cat -- "${files[@]}" | sha256sum | cut -d' ' -f1
+}
+
+# suit_build KIND TAG DIR [flags...]   builds DIR/Dockerfile as TAG. Every image suit builds
+# goes through here. It labels the image suit.inputs.KIND=<hash of its inputs> (KIND: base,
+# proxy, runner, mix), so a changed Dockerfile shows the image as stale. Labels are inherited
+# through FROM: an agent+capabilities image carries both suit.inputs.mix and suit.inputs.runner.
+# With --fresh, adds --no-cache.
 suit_build() {
-  local tag="$1" dir="$2"
+  local kind="$1" tag="$2" dir="$3"
   local -a fresh=()
-  shift 2
+  shift 3
   if (( ${SUIT_FRESH:-0} )); then fresh=(--no-cache); fi
-  engine build "${fresh[@]}" "$@" -t "$tag" -f "$dir/Dockerfile" "$dir"
+  engine build "${fresh[@]}" "$@" --label "suit.inputs.$kind=$(suit_inputs_hash "$dir")" \
+    -t "$tag" -f "$dir/Dockerfile" "$dir"
 }
 
 suit_rebuild() {
@@ -50,10 +78,10 @@ suit_rebuild_target() {
     base)
       # Only the base comes from a registry; the other images build on localhost/suit-base.
       if (( ${SUIT_FRESH:-0} )); then pull=(--pull=always); fi
-      suit_build "$SUIT_IMAGE_PREFIX-base" "$SUIT_LIB/base" "${pull[@]}"
+      suit_build base "$SUIT_IMAGE_PREFIX-base" "$SUIT_LIB/base" "${pull[@]}"
       ;;
     proxy)
-      suit_build "$SUIT_IMAGE_PREFIX-proxy" "$SUIT_LIB/proxy" \
+      suit_build proxy "$SUIT_IMAGE_PREFIX-proxy" "$SUIT_LIB/proxy" \
         --label "suit.base=$(suit_base_id)" --build-arg "BASE=$SUIT_IMAGE_PREFIX-base"
       ;;
     mixes)
@@ -61,7 +89,7 @@ suit_rebuild_target() {
       ;;
     *)
       if [[ -f "$SUIT_LIB/runners/$target/Dockerfile" ]]; then
-        suit_build "$SUIT_IMAGE_PREFIX-$target" "$SUIT_LIB/runners/$target" \
+        suit_build runner "$SUIT_IMAGE_PREFIX-$target" "$SUIT_LIB/runners/$target" \
           --label "suit.base=$(suit_base_id)" --build-arg "BASE=$SUIT_IMAGE_PREFIX-base"
       else
         echo "suit rebuild: unknown target '$target'. Try: all, base, proxy, mixes, $(suit_runners | paste -sd' ' | sed 's/ /, /g')" >&2
