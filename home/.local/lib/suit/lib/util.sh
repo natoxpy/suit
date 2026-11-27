@@ -11,7 +11,10 @@ suit_cleanup() {
     engine rm -f -t 0 "${SUIT_CLEANUP_CONTAINERS[@]}" >/dev/null 2>&1 || true
   fi
   if ((${#SUIT_CLEANUP[@]})); then
-    rm -rf -- "${SUIT_CLEANUP[@]}"
+    # Overlay work folders (plan runs) can be owned by podman's internal user ids, which only
+    # 'podman unshare' may delete.
+    rm -rf -- "${SUIT_CLEANUP[@]}" 2>/dev/null ||
+      engine unshare rm -rf -- "${SUIT_CLEANUP[@]}" 2>/dev/null || true
   fi
 }
 

@@ -9,6 +9,10 @@
 # acts out $FAKE_AGENT on that plan:
 #   done (default) | failed | blocked: set that status    none: leave the status alone
 #   slow:N: wait N seconds (or until stopped), then done
+# Overlay mounts (-v SRC:DST:O,upperdir=UPPER,...) are acted out on the UPPER folder:
+#   FAKE_STATE_WRITE=1     the agent writes a transcript.jsonl into every overlay
+#   FAKE_REFRESH=REL       the agent rewrites SRC/REL (a login file) in UPPER/REL
+#   FAKE_ALSO_MASTER=1     ...and meanwhile "you" change SRC/REL too
 set -uo pipefail
 D="${FAKE_DIR:?FAKE_DIR is not set}"
 mkdir -p "$D/images" "$D/alive" "$D/net"
@@ -83,6 +87,10 @@ case "${1:-}" in
   stop) rm -f "$D/alive/${*: -1}" ;;
   rm) for n in "$@"; do rm -f "$D/alive/$n"; done ;;
   inspect) echo 10.89.0.5 ;; # the proxy's address on the internal network
+  unshare)
+    shift
+    "$@"
+    ;;
 
   run)
     name=""
@@ -99,6 +107,19 @@ case "${1:-}" in
     for ((i = 0; i < ${#args[@]}; i++)); do
       if [[ ${args[i]} == -v && ${args[i + 1]} =~ :/home/node/.*(CLAUDE|AGENTS)\.md:ro$ ]]; then
         cp "${args[i + 1]%%:*}" "$D/instructions"
+      fi
+    done
+    # Overlay mounts: act out what the agent writes into its state.
+    for ((i = 0; i < ${#args[@]}; i++)); do
+      [[ ${args[i]} == -v && ${args[i + 1]} == *:O,upperdir=* ]] || continue
+      spec="${args[i + 1]}"
+      src="${spec%%:*}"
+      upper="${spec#*upperdir=}" upper="${upper%%,*}"
+      [[ -n ${FAKE_STATE_WRITE:-} ]] && echo "a transcript" >"$upper/transcript.jsonl"
+      if [[ -n ${FAKE_REFRESH:-} && -f $src/$FAKE_REFRESH ]]; then
+        mkdir -p "$(dirname "$upper/$FAKE_REFRESH")"
+        echo "token refreshed by the plan" >"$upper/$FAKE_REFRESH"
+        [[ -n ${FAKE_ALSO_MASTER:-} ]] && echo "token refreshed by you" >"$src/$FAKE_REFRESH"
       fi
     done
     # An agent told to execute a plan: find the plans folder and the plan.

@@ -36,7 +36,8 @@ suit_load_runner() {
   # shellcheck disable=SC2034
   RUNNER_HOSTS=()            # optional in runner.sh: hosts the agent needs in network mode 'model'
   unset -f runner_model_args # optional in runner.sh: turns -m/-e into agent flags
-  RUNNER_PLAN_FLAGS=()       # optional in runner.sh: extra flags for plan runs (no prompts)
+  RUNNER_PLAN_FLAGS=()
+  RUNNER_CREDENTIALS=() # optional in runner.sh: login files, relative to $SUIT_AGENTS/<runner>       # optional in runner.sh: extra flags for plan runs (no prompts)
   # shellcheck disable=SC1090
   source "$f"
 }
@@ -225,6 +226,8 @@ suit_run() {
   fi
 
   suit_instructions "$mode" "${subnotes[@]}" >"$run/INSTRUCTIONS"
+  RUNNER_MOUNTS=()
+  suit_state_begin "$run" # plan runs get their agent state as overlays (state.sh)
   runner_prepare "$run"
 
   if [[ -n "${SUIT_HEADLESS:-}" ]]; then
@@ -269,5 +272,6 @@ suit_run() {
     -v "$run/INSTRUCTIONS:$RUNNER_INSTRUCTIONS:ro" \
     -w /workspace \
     "$img" "${cmd[@]}" "${args[@]}" || rc=$?
+  suit_state_save_logins
   return "$rc"
 }

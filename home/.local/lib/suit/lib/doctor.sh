@@ -162,6 +162,19 @@ suit_doctor_deep() {
     suit_bad "network mode 'none': a request got an answer (HTTP $code)"
   fi
 
+  # 8. Overlay mounts (plan runs get the agent state this way): the container can write, the
+  #    source folder does not change, and the writes land in the upper folder.
+  local ov="$tmp/overlay"
+  mkdir -p "$ov/lower" "$ov/upper" "$ov/work"
+  echo original >"$ov/lower/file"
+  if "${run[@]}" -v "$ov/lower:/state:O,upperdir=$ov/upper,workdir=$ov/work" "$img" \
+    sh -c 'echo changed > /state/file && echo new > /state/new' 2>/dev/null &&
+    [[ "$(cat "$ov/lower/file")" == original && ! -e $ov/lower/new && -f $ov/upper/new ]]; then
+    suit_ok "overlay mounts work (plan runs read the agent state; their writes are thrown away)"
+  else
+    suit_bad "overlay mounts do not work; plan runs need them for the agent state (see host/README.md)"
+  fi
+
   suit_doctor_net "$tmp"
   suit_doctor_tools "$tmp"
 }

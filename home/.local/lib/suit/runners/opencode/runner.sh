@@ -9,6 +9,8 @@ RUNNER_INSTRUCTIONS=/home/node/.config/opencode/AGENTS.md
 RUNNER_HOSTS=(host.containers.internal)
 # Plan runs have nobody to answer permission prompts (see the claude runner for why this is ok).
 RUNNER_PLAN_FLAGS=(--auto)
+# The login file (from /connect), so a plan run can save a login it refreshed (see state.sh).
+RUNNER_CREDENTIALS=(share/opencode/auth.json)
 
 # runner_model_args HEADLESS MODEL EFFORT   fills RUNNER_MODEL_ARGS for -m/-e (either may be empty).
 # HEADLESS is "headless" or empty. Only 'opencode run' has --model; the effort is the model's
@@ -31,7 +33,7 @@ runner_model_args() {
 }
 
 # Called before launch. $1 is a private per-run folder (removed afterwards).
-# Must fill RUNNER_MOUNTS. May write files into $1.
+# Adds to RUNNER_MOUNTS (state folders through suit_state_mount). May write files into $1.
 runner_prepare() {
   local run="$1" d="$SUIT_AGENTS/opencode" cfg
   mkdir -p "$d"/{share,state,cache,dot-opencode,config}
@@ -43,15 +45,15 @@ runner_prepare() {
 
   # Files mounted inside $d/config (AGENTS.md, opencode.json) leave empty placeholders
   # there on the host. That is expected.
-  RUNNER_MOUNTS=(
+  RUNNER_MOUNTS+=(
     --tmpfs "/home/node/.local:rw,exec,nosuid,nodev,mode=1777"
     --tmpfs "/home/node/.cache:rw,exec,nosuid,nodev,mode=1777"
     --tmpfs "/home/node/.config:rw,exec,nosuid,nodev,mode=1777"
-    -v "$d/share:/home/node/.local/share"
-    -v "$d/state:/home/node/.local/state/opencode"
-    -v "$d/cache:/home/node/.cache/opencode"
-    -v "$d/dot-opencode:/home/node/.opencode"
-    -v "$d/config:/home/node/.config/opencode"
-    -v "$run/opencode.json:/home/node/.config/opencode/opencode.json:ro"
   )
+  suit_state_mount "$d/share" /home/node/.local/share
+  suit_state_mount "$d/state" /home/node/.local/state/opencode
+  suit_state_mount "$d/cache" /home/node/.cache/opencode
+  suit_state_mount "$d/dot-opencode" /home/node/.opencode
+  suit_state_mount "$d/config" /home/node/.config/opencode
+  RUNNER_MOUNTS+=(-v "$run/opencode.json:/home/node/.config/opencode/opencode.json:ro")
 }

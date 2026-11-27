@@ -19,6 +19,8 @@ source "$SUIT_LIB/lib/instructions.sh"
 source "$SUIT_LIB/lib/capabilities.sh"
 # shellcheck source=home/.local/lib/suit/lib/mix.sh
 source "$SUIT_LIB/lib/mix.sh"
+# shellcheck source=home/.local/lib/suit/lib/state.sh
+source "$SUIT_LIB/lib/state.sh"
 # shellcheck source=home/.local/lib/suit/lib/net.sh
 source "$SUIT_LIB/lib/net.sh"
 # shellcheck source=home/.local/lib/suit/lib/run.sh
