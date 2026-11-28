@@ -5,7 +5,7 @@
 #   suit plan [-C dir] run <id>        run one plan now, headless (the dispatcher will call this)
 #   suit plan [-C dir] archive [days]  move done plans older than that into plans/archive/
 #   suit plan [-C dir] stop <id>       stop a running plan (it becomes failed: stopped by user)
-#   suit plan [-C dir] log <id> [--full]   what the plan's agent did, readable (needs jq)
+#   suit plan [-C dir] log <id> [--full] [-n N] [-f]   what the plan's agent did, readable (needs jq; -n: last N lines, -f: follow)
 # A plan lives in $SUIT_PROJECTS/<project key>/plans/<id>.md. Files starting with _ are ignored.
 # The format is in plans-template/_template.md.
 
@@ -1001,18 +1001,30 @@ suit_plan_archive() {
 # suit_have_jq   succeeds if jq is installed on this host (suit plan log needs it to be readable)
 suit_have_jq() { command -v jq >/dev/null 2>&1; }
 
-# suit_plan_log PLANS <id> [--full]   shows what a plan's agent did: commands, files read and
-# changed, errors, its answer and the cost. Plan runs log the agent's events as JSON lines;
-# plan-log.jq turns them into readable lines. --full: whole tool outputs instead of 3 lines.
-# Works for archived plans too. Without jq it shows the raw log.
+# suit_plan_log PLANS <id> [--full] [-n N] [-f]   shows what a plan's agent did: commands, files
+# read and changed, errors, its answer and the cost. Plan runs log the agent's events as JSON
+# lines; plan-log.jq turns them into readable lines. --full: whole tool outputs instead of 3
+# lines. -n N: only the last N lines (for watch). -f: then keep showing new lines as the log
+# grows, until Ctrl-C. Works for archived plans too. Without jq it shows the raw log.
 suit_plan_log() {
-  local plans="$1" f id log full=0 logs a
+  local plans="$1" f id log full=0 logs a last="" follow=0 size
+  local usage="usage: suit plan log <id> [--full] [-n N] [-f]"
   shift
-  local -a rest=()
-  for a in "$@"; do
-    if [[ $a == --full ]]; then full=1; else rest+=("$a"); fi
+  local -a rest=() show=()
+  while (($#)); do
+    case "$1" in
+      --full) full=1 ;;
+      -f | --follow) follow=1 ;;
+      -n | --lines)
+        [[ ${2:-} =~ ^[0-9]+$ ]] || { echo "$usage (-n needs a number)" >&2; return 2; }
+        last="$2"
+        shift
+        ;;
+      *) rest+=("$1") ;;
+    esac
+    shift
   done
-  ((${#rest[@]} == 1)) || { echo "usage: suit plan log <id> [--full]" >&2; return 2; }
+  ((${#rest[@]} == 1)) || { echo "$usage" >&2; return 2; }
   logs="$(dirname "$plans")/logs"
   if f="$(suit_plan_resolve "$plans" "${rest[0]}" 2>/dev/null)"; then
     id="${f##*/}"
@@ -1025,10 +1037,24 @@ suit_plan_log() {
     return 1
   fi
   [[ -f $log ]] || { echo "suit plan: no log yet for ${log##*/}: the plan has not run" >&2; return 1; }
-  if ! suit_have_jq; then
+  # show: what turns log lines into what you read (jq, or nothing without it).
+  # --unbuffered: each line is printed as soon as it is read (for -f).
+  if suit_have_jq; then
+    show=(jq --unbuffered -Rr --argjson full "$full" -f "$SUIT_LIB/plan-log.jq")
+  else
     echo "(raw log: install jq to read it easily: sudo pacman -S jq)" >&2
-    cat -- "$log"
-    return 0
+    show=(cat)
   fi
-  jq -Rr --argjson full "$full" -f "$SUIT_LIB/plan-log.jq" -- "$log"
+  # The log as it is now (its last N readable lines with -n)...
+  size="$(stat -c %s -- "$log")"
+  if [[ -n $last ]]; then
+    head -c "$size" -- "$log" | "${show[@]}" | tail -n "$last"
+  else
+    head -c "$size" -- "$log" | "${show[@]}"
+  fi
+  ((follow)) || return 0
+  # ...then what is written after that byte (none twice, none missed), until Ctrl-C.
+  # tail -F keeps going if the file is replaced (archived and written again); --pid=$$: it ends
+  # with this suit process, however that ends ($$ is the shell's own pid).
+  tail -c "+$((size + 1))" -F --pid=$$ -- "$log" 2>/dev/null | "${show[@]}"
 }

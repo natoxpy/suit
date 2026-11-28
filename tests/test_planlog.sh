@@ -83,3 +83,34 @@ test_without_jq_the_raw_log_is_shown() {
   assert_contains "$OUT" "install jq"
   assert_contains "$OUT" '{"type":"system"'
 }
+
+test_last_lines_only_with_n() {
+  setup_project
+  mkplan "$PL" c agent=claude
+  FAKE_EVENTS="$FIX/claude-plan.jsonl" suit plan -C "$P" run c >/dev/null
+  local all
+  all="$(suit plan -C "$P" log c)"
+  run suit plan -C "$P" log c -n 2
+  assert_rc 0
+  assert_eq "$(tail -n 2 <<<"$all")" "$OUT" "the last 2 readable lines"
+  assert_contains "$OUT" "finished, exit 0"
+  run suit plan -C "$P" log c -n many
+  assert_rc 2
+  assert_contains "$OUT" "-n needs a number"
+}
+
+test_follow_shows_new_lines_once() {
+  setup_project
+  mkplan "$PL" c agent=claude
+  FAKE_EVENTS="$FIX/claude-plan.jsonl" suit plan -C "$P" run c >/dev/null
+  local log
+  log="$(dirname "$PL")/logs/c.log"
+  # Output to a file, not a pipe: timeout ends it (see CLAUDE.md).
+  timeout 4 "$SUIT" plan -C "$P" log c -f -n 1 >"$T/follow.out" 2>&1 &
+  wait_until 3 grep -q "finished, exit 0" "$T/follow.out"
+  echo "2026-01-01 00:00:00 c: a new line while following" >>"$log"
+  wait_until 3 grep -q "a new line while following" "$T/follow.out"
+  wait || true
+  assert_eq 1 "$(grep -c "finished, exit 0" "$T/follow.out")" "the old last line shown once"
+  assert_eq 1 "$(grep -c "a new line while following" "$T/follow.out")" "the new line shown once"
+}

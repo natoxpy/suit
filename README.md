@@ -142,6 +142,7 @@ depends_on: []
     suit plan approve <id>|all
     suit plan run <id>              # run one now (the dispatcher does this for you)
     suit plan log <id> [--full]     # what the agent did: commands, files, errors, answer, cost
+    suit plan log <id> -f -n 20     # follow a running plan: the last 20 lines, then new ones (Ctrl-C)
     suit plan stop <id>
     suit plan archive [days]        # move old done plans (and their logs) to plans/archive/
 

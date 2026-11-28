@@ -29,7 +29,7 @@ ${C_B}Commands${C_R}
   ${C_C}remove${C_R}     delete a mix:  suit remove [-a agent] <capability>...
   ${C_C}rebuild${C_R}    rebuild images:  suit rebuild [--fresh] [all|base|proxy|mixes|<agent>]
              ${C_D}(default: all; --fresh skips the build cache so packages update)${C_R}
-  ${C_C}plan${C_R}       plans:  suit plan [-C dir] [ls [all|<status>] | review <id> | approve <id>|all | run <id> | stop <id> | log <id> [--full] | archive [days]]
+  ${C_C}plan${C_R}       plans:  suit plan [-C dir] [ls [all|<status>] | review <id> | approve <id>|all | run <id> | stop <id> | log <id> [--full] [-n N] [-f] | archive [days]]
   ${C_C}dispatch${C_R}   run queued and approved plans by themselves:  suit dispatch [dir...]
              suit dispatch status | stop [--now] | start | pause | resume   ${C_D}(start: the systemd user service)${C_R}
              suit dispatch release <agent>[/<provider>] [--requeue]   ${C_D}(end a hold: usage limit, failures in a row)${C_R}
