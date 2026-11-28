@@ -376,6 +376,11 @@ suit_doctor_plans() {
     a="$(suit_role_check "$t")"
     [[ -z $a ]] || suit_warn "role $t ($(suit_role_file "$t")): ${a//$'\n'/; }"
   done < <(suit_role_names)
+  if [[ ! ${SUIT_PLAN_WRITERS:-1} =~ ^[1-9][0-9]*$ ]]; then
+    suit_warn "suit.env: SUIT_PLAN_WRITERS must be a whole number of 1 or more, not '$SUIT_PLAN_WRITERS' (1 is used)"
+  elif ((SUIT_PLAN_WRITERS > 1)); then
+    suit_warn "suit.env: SUIT_PLAN_WRITERS=$SUIT_PLAN_WRITERS: writable plans of one project run side by side and can overwrite each other's changes"
+  fi
   case "$SUIT_PLAN_BUILD" in 0 | 1) ;; *) suit_warn "suit.env: SUIT_PLAN_BUILD must be 0 or 1, not '$SUIT_PLAN_BUILD' (anything but 1 blocks)" ;; esac
   while read -r t; do # daily budgets are dollars
     [[ ${!t} =~ ^[0-9]+(\.[0-9]+)?$ ]] || suit_warn "suit.env: $t must be dollars like 2.00, not '${!t}' (ignored)"

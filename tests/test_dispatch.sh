@@ -89,6 +89,31 @@ test_two_at_once_but_one_writer_per_project() {
   stop_dispatcher
 }
 
+test_writers_setting_lets_writable_plans_run_side_by_side() {
+  setup_project
+  printf 'SUIT_DISPATCH_MAX=3\nSUIT_PLAN_WRITERS=2\n' >>"$XDG_CONFIG_HOME/suit/suit.env"
+  mkplan "$PL" w1 mode=rw
+  mkplan "$PL" w2 mode=rw
+  mkplan "$PL" w3 mode=rw
+  suit plan -C "$P" approve w1 >/dev/null
+  suit plan -C "$P" approve w2 >/dev/null
+  suit plan -C "$P" approve w3 >/dev/null
+  export FAKE_AGENT=slow:3
+  start_dispatcher
+  wait_until 10 running_count_is 2
+  sleep 1
+  running_count_is 2 || fail "two writers at once, not three"
+  run suit plan -C "$P" ls
+  assert_contains "$OUT" "writes to this project (SUIT_PLAN_WRITERS)"
+  run suit dispatch status
+  assert_contains "$OUT" "writers:    2 writable plans at once per project"
+  assert_contains "$(cat "$T/dispatch.out")" "writable plans per project now: 2"
+  wait_until 20 has_status "$PL/w1.md" "done"
+  wait_until 20 has_status "$PL/w2.md" "done"
+  wait_until 20 has_status "$PL/w3.md" "done"
+  stop_dispatcher
+}
+
 test_limits_are_reread_from_suit_env() {
   setup_project
   start_dispatcher

@@ -198,9 +198,48 @@ test_one_writable_plan_per_project() {
   sleep 0.3
   run suit plan -C "$P" run a
   assert_rc 1
-  assert_contains "$OUT" "another writable plan is running on this project"
+  assert_contains "$OUT" "1 writable plan(s) already running on this project (SUIT_PLAN_WRITERS=1)"
   assert_eq approved "$(status_of "$PL/a.md")" "status"
   wait
+}
+
+test_more_writers_take_the_next_free_slot() {
+  setup_project
+  echo "SUIT_PLAN_WRITERS=2" >>"$XDG_CONFIG_HOME/suit/suit.env"
+  mkplan "$PL" a mode=rw
+  mkplan "$PL" b mode=rw
+  suit plan -C "$P" approve a >/dev/null
+  suit plan -C "$P" approve b >/dev/null
+  local lock
+  lock="$XDG_DATA_HOME/suit/guard/locks/$(basename "$(dirname "$PL")")"
+  mkdir -p "${lock%/*}"
+  flock "$lock.lock" sleep 3 & # one writer runs already: slot 2 is free
+  sleep 0.3
+  run suit plan -C "$P" run a
+  assert_rc 0
+  assert_eq done "$(status_of "$PL/a.md")" "a ran in the second slot"
+  flock "$lock.2.lock" sleep 3 & # now both slots are taken
+  sleep 0.3
+  run suit plan -C "$P" run b
+  assert_rc 1
+  assert_contains "$OUT" "2 writable plan(s) already running on this project (SUIT_PLAN_WRITERS=2)"
+  wait
+}
+
+test_bad_writers_value_means_one() {
+  load_suit
+  SUIT_PLAN_WRITERS=lots
+  assert_eq 1 "$(suit_plan_writers)"
+  SUIT_PLAN_WRITERS=0
+  assert_eq 1 "$(suit_plan_writers)"
+  SUIT_PLAN_WRITERS=3
+  assert_eq 3 "$(suit_plan_writers)"
+  echo "SUIT_PLAN_WRITERS=lots" >>"$XDG_CONFIG_HOME/suit/suit.env"
+  run suit doctor
+  assert_contains "$OUT" "SUIT_PLAN_WRITERS must be a whole number"
+  echo "SUIT_PLAN_WRITERS=2" >>"$XDG_CONFIG_HOME/suit/suit.env"
+  run suit doctor
+  assert_contains "$OUT" "can overwrite each other's changes"
 }
 
 test_stop_ends_a_running_plan_as_stopped_by_user() {

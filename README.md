@@ -173,7 +173,9 @@ by default, in dependency order. It never starts by itself.
 
 Limits in `suit.env`, reread while it runs: `SUIT_DISPATCH_MAX` (plans at once, 1),
 `SUIT_DISPATCH_DAILY` (starts per day, 250), `SUIT_DISPATCH_INTERVAL` (seconds, 10). Only one
-writable plan runs per project at a time.
+writable plan runs per project at a time; `SUIT_PLAN_WRITERS=4` lets 4 run side by side. That is
+unsafe: they can overwrite each other's files and collide in git, so use it only when your plans
+write separate files. `suit doctor` warns while it is above 1.
 
 **Holds.** An agent that cannot work is held: its plans wait, other agents keep running.
 - claude refused by a usage limit: held until the limit resets. The cut-off plan goes back in

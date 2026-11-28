@@ -69,6 +69,14 @@ suit_dispatch_limits() {
   )
 }
 
+# suit_dispatch_writers   prints SUIT_PLAN_WRITERS as suit.env says now (1 if it is not usable)
+suit_dispatch_writers() {
+  (
+    if [[ -f $SUIT_CONFIG/suit.env ]]; then source "$SUIT_CONFIG/suit.env" >/dev/null 2>&1 || true; fi
+    suit_plan_writers
+  )
+}
+
 # suit dispatch ...
 suit_dispatch() {
   case "${1:-}" in
@@ -139,10 +147,10 @@ suit_dispatch_roots() {
 # suit_dispatch_loop [dir...]   the dispatcher itself
 suit_dispatch_loop() {
   local max="$SUIT_DISPATCH_MAX" daily="$SUIT_DISPATCH_DAILY" every="$SUIT_DISPATCH_INTERVAL"
-  local root key plans f id job why started lockfd sleeper capped=0 draining=0 paused=0 nmax ndaily nevery badlim=""
+  local root key plans f id job why started lockfd sleeper capped=0 draining=0 paused=0 nmax ndaily nevery badlim="" writers=1 nwriters
   local -a roots=() startable=()
   local -A pid_of=() rw_of=() # running job "<key>/<id>" -> its pid / 1 if it writes
-  local -A writing=()         # project key -> 1 while one of its writable plans runs
+  local -A writing=()         # project key -> how many of its writable plans run
 
   suit_dispatch_valid "$max" "$daily" "$every" ||
     {
@@ -177,7 +185,7 @@ suit_dispatch_loop() {
     for job in "${!pid_of[@]}"; do
       kill -0 "${pid_of[$job]}" 2>/dev/null && continue
       wait "${pid_of[$job]}" 2>/dev/null || true # collect its exit status
-      if ((rw_of[$job])); then unset "writing[${job%%/*}]"; fi
+      if ((rw_of[$job])); then writing[${job%%/*}]=$((${writing[${job%%/*}]:-1} - 1)); fi
       unset "pid_of[$job]" "rw_of[$job]"
     done
 
@@ -206,6 +214,15 @@ suit_dispatch_loop() {
         suit_dispatch_log "suit.env: SUIT_DISPATCH_MAX/DAILY/INTERVAL must be whole numbers; keeping $max, $daily, ${every}s"
         badlim="$nmax $ndaily $nevery"
       fi
+    fi
+    nwriters="$(suit_dispatch_writers)"
+    if [[ $nwriters != "$writers" ]]; then
+      if ((nwriters > 1)); then
+        suit_dispatch_log "writable plans per project now: $nwriters (SUIT_PLAN_WRITERS; UNSAFE: they can overwrite each other)"
+      else
+        suit_dispatch_log "writable plans per project now: 1"
+      fi
+      writers="$nwriters"
     fi
     if [[ -e $SUIT_GUARD/dispatch/paused ]]; then
       if ((! paused)); then
@@ -246,7 +263,7 @@ suit_dispatch_loop() {
         if [[ $why == *"reset to draft"* ]]; then suit_dispatch_log "$id: $why"; fi
         [[ -z $why ]] || continue
         suit_plan_read "$f"
-        if [[ ${PLAN_mode:-ro} == rw && -n ${writing[$key]:-} ]]; then continue; fi
+        if [[ ${PLAN_mode:-ro} == rw ]] && ((${writing[$key]:-0} >= writers)); then continue; fi
 
         ((${#pid_of[@]} < max)) || break 2
         if (($(wc -l <"$started") >= daily)); then
@@ -264,7 +281,7 @@ suit_dispatch_loop() {
         rw_of[$job]=0
         if [[ ${PLAN_mode:-ro} == rw ]]; then
           rw_of[$job]=1
-          writing[$key]=1
+          writing[$key]=$((${writing[$key]:-0} + 1))
         fi
       done
     done
@@ -282,10 +299,11 @@ suit_dispatch_loop() {
 suit_dispatch_status() {
   local root key plans f id name st line t now used=0 queued=0 failed=0 blocked=0
   local hkey hst huntil hreason hplans
-  local max daily every
+  local max daily every writers
   local -A info=()
   local -a running=() approval=() building=()
   read -r max daily every < <(suit_dispatch_limits) # what a running dispatcher uses too
+  writers="$(suit_dispatch_writers)"
   (($# == 0)) || {
     echo "usage: suit dispatch status" >&2
     return 2
@@ -305,6 +323,11 @@ suit_dispatch_status() {
     used="$(wc -l <"$SUIT_GUARD/dispatch/starts-$(date +%F)")"
   fi
   echo "limits:     $max at a time, $daily starts per day ($used used today), a look every ${every}s"
+  if ((writers > 1)); then
+    echo "writers:    $writers writable plans at once per project (SUIT_PLAN_WRITERS; UNSAFE: they can overwrite each other)"
+  else
+    echo "writers:    1 writable plan at a time per project (SUIT_PLAN_WRITERS)"
+  fi
   if [[ -e $SUIT_GUARD/dispatch/paused ]]; then
     echo "paused:     for $(suit_dispatch_ago $((now - $(stat -c %Y "$SUIT_GUARD/dispatch/paused")))): nothing new starts (suit dispatch resume)"
   fi

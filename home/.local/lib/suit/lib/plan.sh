@@ -291,6 +291,12 @@ suit_plan_effective() {
   return 0
 }
 
+# suit_plan_writers   prints how many writable plans may run at once in one project:
+# SUIT_PLAN_WRITERS when it is a whole number of 1 or more, else 1 (the safe value)
+suit_plan_writers() {
+  if [[ ${SUIT_PLAN_WRITERS:-1} =~ ^[1-9][0-9]*$ ]]; then echo "$SUIT_PLAN_WRITERS"; else echo 1; fi
+}
+
 # suit_plan_requeue FILE   puts a plan back in line: approved if it needs an approval and its
 # approval still holds (the file is unchanged), else queued
 suit_plan_requeue() {
@@ -531,7 +537,7 @@ suit_plan_block() {
 # queued and read-only without internet, or approved (and unchanged since). The agent fills in
 # the plan's Results and status; if it stops without doing so, the plan is marked failed.
 suit_plan_run() {
-  local root="$1" plans="$2" f id why problems st proj real agent cap logs log lockfd rc=0 flag=-r
+  local root="$1" plans="$2" f id why problems st proj real agent cap logs log lockfd slot slots lockbase rc=0 flag=-r
   local model budget off usage limit ltype reset holdkey outcome holdplan last line windows costs cost note _
   local -a caps=() runargs=()
   f="$(suit_plan_resolve "$plans" "${3:-}")" || return 1
@@ -630,12 +636,20 @@ suit_plan_run() {
     return 1
   fi
 
-  # One writable plan per project at a time. flock holds the lock until this process ends.
+  # Writable plans per project at a time: SUIT_PLAN_WRITERS slots (1 by default), one lock file
+  # each: <key>.lock, then <key>.2.lock, <key>.3.lock... The first free one is ours; flock holds
+  # it until this process ends.
   if [[ ${PLAN_mode:-ro} == rw ]]; then
     mkdir -p "$SUIT_GUARD/locks"
-    exec {lockfd}>"$SUIT_GUARD/locks/$(basename "$(dirname "$plans")").lock"
-    flock -n "$lockfd" || {
-      echo "suit plan: $id: another writable plan is running on this project" >&2
+    slots="$(suit_plan_writers)"
+    lockbase="$SUIT_GUARD/locks/$(basename "$(dirname "$plans")")"
+    for ((slot = 1; slot <= slots; slot++)); do
+      if ((slot == 1)); then exec {lockfd}>"$lockbase.lock"; else exec {lockfd}>"$lockbase.$slot.lock"; fi
+      flock -n "$lockfd" && break
+      exec {lockfd}>&- # taken: close it and try the next slot
+    done
+    ((slot <= slots)) || {
+      echo "suit plan: $id: $slots writable plan(s) already running on this project (SUIT_PLAN_WRITERS=$slots)" >&2
       return 1
     }
   fi
@@ -788,6 +802,7 @@ suit_plan_ls() {
   local -A st_of=() mode_of=() net_of=() agent_of=() deps_of=() appr_of=() valid_of=() bad_of=() alive_of=() count=()
   local -a ids=() rows=()
   local datep='20[0-9][0-9]-[0-9][0-9]-[0-9][0-9]-' # ids start with a date; hidden in the list
+  local writers_on="" nwriting=0                     # writable plans in progress
 
   for a in "$@"; do
     if [[ $a == all ]] || suit_plan_is_status "$a"; then
@@ -833,6 +848,11 @@ suit_plan_ls() {
     valid_of[$id]=0
     if [[ $PLAN_status == approved ]] && suit_plan_approved "$plans" "$f"; then valid_of[$id]=1; fi
     count[$PLAN_status]=$((${count[$PLAN_status]:-0} + 1))
+    if [[ $PLAN_status == in-progress && ${PLAN_mode:-ro} == rw ]]; then # writable plans running now
+      # shellcheck disable=SC2295  # $datep is a pattern on purpose: strip a leading date
+      writers_on+="${writers_on:+, }${id#$datep}"
+      nwriting=$((nwriting + 1))
+    fi
   done
 
   # 2. One row per plan: "priority|status|mode|net|agent|id|note|highlight"
@@ -882,6 +902,9 @@ suit_plan_ls() {
         if ((valid_of[$id])); then
           prio=2
           note="approved, waiting for the dispatcher"
+          if [[ ${mode_of[$id]} == rw ]] && ((nwriting >= $(suit_plan_writers))); then
+            note="approved; waits while $writers_on writes to this project (SUIT_PLAN_WRITERS)"
+          fi
         else
           prio=0
           flag=1
