@@ -15,11 +15,13 @@ suit_net_networks() {
     engine network create "$SUIT_NET_EGRESS" >/dev/null
 }
 
-# suit_net_hosts   prints the allowed hosts, one per line, sorted:
-# the runner's RUNNER_HOSTS plus yours from SUIT_NET_ALLOW (space-separated).
+# suit_net_hosts   prints the allowed hosts, one per line, sorted: the runner's RUNNER_HOSTS,
+# yours for every agent from SUIT_NET_ALLOW, and yours for this agent only from
+# SUIT_NET_ALLOW_<agent> (all space-separated).
 suit_net_hosts() {
+  local var="SUIT_NET_ALLOW_${RUNNER_NAME:-}"
   local -a mine=()
-  read -r -a mine <<<"${SUIT_NET_ALLOW:-}"
+  read -r -a mine <<<"${SUIT_NET_ALLOW:-} ${!var:-}" # ${!var}: the variable named in var
   ((${#RUNNER_HOSTS[@]} + ${#mine[@]})) || return 0
   printf '%s\n' "${RUNNER_HOSTS[@]}" "${mine[@]}" | sort -u
 }
@@ -68,7 +70,7 @@ suit_net_report() {
     "$run/proxylog/proxy.log" | sort -u)
   ((${#hosts[@]})) || return 0
   list="$(printf '%s, ' "${hosts[@]}")" # "a, b, " ...
-  echo "suit: the proxy refused: ${list%, } (add them to SUIT_NET_ALLOW in suit.env if they are needed)" >&2
+  echo "suit: the proxy refused: ${list%, } (add them to SUIT_NET_ALLOW, or SUIT_NET_ALLOW_${RUNNER_NAME:-<agent>} for this agent only, in suit.env if they are needed)" >&2
   mkdir -p "${hist%/*}"
   for h in "${hosts[@]}"; do
     printf '%s %s refused %s\n' "$(date '+%F %T')" "$label" "$h" >>"$hist"

@@ -266,6 +266,23 @@ test_network_model_uses_a_proxy_and_removes_it() {
   assert_file_has "$FAKE_DIR/instructions" "- docs.python.org"
 }
 
+test_hosts_allowed_for_one_agent_only() {
+  local p
+  p="$(project p)"
+  build_images
+  {
+    echo 'SUIT_NET_ALLOW="all.example.com"'
+    echo 'SUIT_NET_ALLOW_claude="claude.example.com *.claude.example.org"'
+  } >>"$XDG_CONFIG_HOME/suit/suit.env"
+  suit -a claude "$p" >/dev/null 2>&1
+  assert_file_has "$FAKE_DIR/instructions" "- all.example.com"
+  assert_file_has "$FAKE_DIR/instructions" "- claude.example.com"
+  assert_file_has "$FAKE_DIR/instructions" "- *.claude.example.org"
+  suit -a opencode "$p" >/dev/null 2>&1
+  assert_file_has "$FAKE_DIR/instructions" "- all.example.com"
+  assert_not_contains "$(cat "$FAKE_DIR/instructions")" "claude.example.com" "opencode does not get claude's hosts"
+}
+
 test_network_model_needs_the_proxy_image() {
   local p
   p="$(project p)"

@@ -107,8 +107,18 @@ cannot change it (overlay mounts); only a login they refreshed is saved back.
 | `open` | the internet |
 | `none` | nothing |
 
-When the proxy refused something, suit says so at the end of the session (or in the plan's log):
-`suit: the proxy refused: pypi.org (add them to SUIT_NET_ALLOW ...)`.
+Plans can use `model` or `open`, not `none`: the agent itself needs its model.
+
+More hosts for `model`, in `~/.config/suit/suit.env` (space-separated, quoted):
+
+    SUIT_NET_ALLOW="docs.python.org github.com *.github.com"   # every agent
+    SUIT_NET_ALLOW_claude="docs.anthropic.com"                 # claude only (any agent's name works)
+
+`*.github.com` matches subdomains only (`api.github.com`), so list `github.com` itself too if
+needed. Each run starts its own proxy, so changes apply from the next session or plan. When the
+proxy refused something, suit says so at the end of the session (or in the plan's log):
+`suit: the proxy refused: pypi.org (add them to SUIT_NET_ALLOW ...)`, and keeps a history in
+`~/.local/share/suit/logs/proxy.log`.
 
 ## Plans
 
