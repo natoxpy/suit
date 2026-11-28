@@ -1007,7 +1007,7 @@ suit_have_jq() { command -v jq >/dev/null 2>&1; }
 # lines. -n N: only the last N lines (for watch). -f: then keep showing new lines as the log
 # grows, until Ctrl-C. Works for archived plans too. Without jq it shows the raw log.
 suit_plan_log() {
-  local plans="$1" f id log full=0 logs a last="" follow=0 size
+  local plans="$1" f="" id log full=0 logs a last="" follow=0 size
   local usage="usage: suit plan log <id> [--full] [-n N] [-f]"
   shift
   local -a rest=() show=()
@@ -1051,6 +1051,15 @@ suit_plan_log() {
     head -c "$size" -- "$log" | "${show[@]}" | tail -n "$last"
   else
     head -c "$size" -- "$log" | "${show[@]}"
+  fi
+  # Still running: say how long the log has been quiet. A model writing a long answer logs
+  # nothing until it is done, so minutes of silence can be normal (suit dispatch status shows
+  # whether its container is alive).
+  if ((! follow)) && [[ -n $f ]]; then
+    suit_plan_read "$f"
+    if [[ $PLAN_status == in-progress ]]; then
+      echo "… still running: the log last changed $(suit_dispatch_ago $(($(date +%s) - $(stat -c %Y -- "$log")))) ago"
+    fi
   fi
   ((follow)) || return 0
   # ...then what is written after that byte (none twice, none missed), until Ctrl-C.

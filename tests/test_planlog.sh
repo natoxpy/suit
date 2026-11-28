@@ -114,3 +114,30 @@ test_follow_shows_new_lines_once() {
   assert_eq 1 "$(grep -c "finished, exit 0" "$T/follow.out")" "the old last line shown once"
   assert_eq 1 "$(grep -c "a new line while following" "$T/follow.out")" "the new line shown once"
 }
+
+test_opencode_lines_have_times_paths_and_durations() {
+  setup_project
+  mkplan "$PL" o
+  FAKE_EVENTS="$FIX/opencode-tools-plan.jsonl" suit plan -C "$P" run o >/dev/null
+  run env TZ=UTC "$SUIT" plan -C "$P" log o
+  assert_rc 0
+  assert_contains "$OUT" "$(TZ=UTC date -d @1795837904 +%H:%M:%S) \$ ls /workspace" "shell shown like bash, with its time"
+  assert_not_contains "$OUT" "ls /workspace (" "a 2 s call has no duration"
+  assert_contains "$OUT" "$(TZ=UTC date -d @1795838311 +%H:%M:%S) write /workspace/src/part.scad (6m45s)" "write's path: and how long it took"
+  assert_contains "$OUT" "$(TZ=UTC date -d @1795838320 +%H:%M:%S) > Wrote the part."
+  assert_not_contains "$OUT" "write null"
+}
+
+test_log_of_a_running_plan_says_how_long_it_has_been_quiet() {
+  setup_project
+  mkplan "$PL" r status=in-progress
+  mkdir -p "$(dirname "$PL")/logs"
+  echo "2026-01-01 00:00:00 r: starting (opencode, ro, network model)." >"$(dirname "$PL")/logs/r.log"
+  touch -d '3 minutes ago' "$(dirname "$PL")/logs/r.log"
+  run suit plan -C "$P" log r -n 5
+  assert_contains "$OUT" "… still running: the log last changed 3m ago"
+  mkplan "$PL" d status=done
+  cp "$(dirname "$PL")/logs/r.log" "$(dirname "$PL")/logs/d.log"
+  run suit plan -C "$P" log d
+  assert_not_contains "$OUT" "still running" "a finished plan"
+}

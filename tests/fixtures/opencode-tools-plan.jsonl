@@ -1,0 +1,4 @@
+{"type":"step_start","timestamp":1795837900000,"sessionID":"s1","part":{"id":"prt_1","sessionID":"s1","messageID":"msg_1","type":"step-start"}}
+{"type":"tool_use","timestamp":1795837904000,"sessionID":"s1","part":{"type":"tool","id":"call_1","tool":"shell","state":{"status":"completed","input":{"command":"ls /workspace"},"output":"notes.txt\n","title":"shell","time":{"start":1795837902000,"end":1795837904000}}}}
+{"type":"tool_use","timestamp":1795838311874,"sessionID":"s1","part":{"type":"tool","id":"call_2","tool":"write","state":{"status":"completed","input":{"path":"/workspace/src/part.scad","content":"cube(1);\n"},"output":"Created file successfully: src/part.scad","title":"write","time":{"start":1795837906488,"end":1795838311874}}}}
+{"type":"text","timestamp":1795838320000,"sessionID":"s1","part":{"type":"text","text":"Wrote the part."}}

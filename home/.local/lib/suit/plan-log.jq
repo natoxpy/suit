@@ -18,13 +18,24 @@ def out($s): indent(if $full == 1 then ($s | tostring) else short($s; 3) end; " 
 # call(name; input): one line for a tool call, the same for both agents
 def call($name; $in):
   ($name | ascii_downcase) as $t
-  | if $t == "bash" then "$ \($in.command)"
+  | if $t == "bash" or $t == "shell" then "$ \($in.command)"
     elif $t == "read" then "read \($in.file_path // $in.filePath // $in.path)"
-    elif $t == "edit" or $t == "multiedit" then "edit \($in.file_path // $in.filePath)"
-    elif $t == "write" then "write \($in.file_path // $in.filePath)"
+    elif $t == "edit" or $t == "multiedit" then "edit \($in.file_path // $in.filePath // $in.path)"
+    elif $t == "write" then "write \($in.file_path // $in.filePath // $in.path)"
     elif $t == "glob" or $t == "grep" then "\($t) \($in.pattern)"
     else "\($name) \($in | tojson | .[:120])"
     end;
+
+# dur(ms): a duration the short way: 45s, 6m45s, 1h2m
+def dur($ms):
+  ($ms / 1000 | floor) as $s
+  | if $s < 60 then "\($s)s"
+    elif $s < 3600 then "\($s / 60 | floor)m\($s % 60)s"
+    else "\($s / 3600 | floor)h\($s % 3600 / 60 | floor)m"
+    end;
+
+# at(ms): "22:58:31 " in local time (opencode events carry a timestamp; claude's do not)
+def at($ms): if $ms then ($ms / 1000 | floor | strflocaltime("%H:%M:%S ")) else "" end;
 
 # claude: one event
 def claude:
@@ -47,15 +58,19 @@ def claude:
 
 # opencode: one event
 def opencode:
-  if .type == "tool_use" then
+  at(.timestamp) as $at
+  | if .type == "tool_use" then
     .part as $p
-    | call($p.tool; $p.state.input)
+    # How long the tool call took, from the model starting it: worth seeing from 10 s on.
+    | (($p.state.time.end // 0) - ($p.state.time.start // 0)) as $took
+    | $at + call($p.tool; $p.state.input)
+    + (if $took >= 10000 then " (\(dur($took)))" else "" end)
     + if $p.state.status == "error" then "\n  ! error:\n" + out($p.state.error // $p.state.output // "")
       else "\n" + out($p.state.output // "")
       end
-  elif .type == "text" then indent(.part.text; "> ")
+  elif .type == "text" then $at + indent(.part.text; "> ")
   elif .type == "step_finish" and .part.reason == "stop" then
-    "= done, tokens in \(.part.tokens.input) out \(.part.tokens.output), $\(.part.cost // 0)"
+    $at + "= done, tokens in \(.part.tokens.input) out \(.part.tokens.output), $\(.part.cost // 0)"
   else empty
   end;
 
