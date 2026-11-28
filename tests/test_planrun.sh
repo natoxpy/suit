@@ -60,6 +60,16 @@ test_project_subfolder_is_the_workspace_but_plans_stay_the_projects() {
   suit plan -C "$P" run a >/dev/null
   assert_contains "$(agent_call)" "-v $P/sub:/workspace:ro"
   assert_contains "$(agent_call)" "-v $PL:/plans "
+  assert_file_has "$FAKE_DIR/instructions" 'On the host this folder is "sub" inside the plan'"'"'s project folder "p".'
+  # Deeper: every folder in between is shown.
+  mkdir -p "$P/c/sub"
+  mkplan "$PL" b project=c/sub
+  suit plan -C "$P" run b >/dev/null
+  assert_file_has "$FAKE_DIR/instructions" 'On the host this folder is "c/sub" inside the plan'"'"'s project folder "p".'
+  mkplan "$PL" c
+  suit plan -C "$P" run c >/dev/null
+  assert_file_has "$FAKE_DIR/instructions" 'On the host this folder is named "p".'
+
 }
 
 # ---------------------------------------------------------------- how a run ends

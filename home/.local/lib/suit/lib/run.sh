@@ -248,8 +248,16 @@ suit_run() {
   exec {runlock}>"$run/.lock"
   flock -n "$runlock" || true
 
+  # The folder's name on the host (never its path: that would show your home's layout). It may
+  # be the project itself or a folder of projects: the agent decides what that means.
+  # A plan's project: subfolder is shown as its path inside the project ("c/a"), so no folder
+  # between the two goes missing.
+  local wsname="named \"${real##*/}\""
+  if [[ -n ${SUIT_PLAN_ROOT:-} && $real == "$SUIT_PLAN_ROOT"/* ]]; then
+    wsname="\"${real#"$SUIT_PLAN_ROOT"/}\" inside the plan's project folder \"${SUIT_PLAN_ROOT##*/}\""
+  fi
   SUIT_MOUNT_NOTES+=(
-    "/workspace: the project ($([[ $mode == ro ]] && echo read-only || echo writable))"
+    "/workspace: the project ($([[ $mode == ro ]] && echo read-only || echo writable)). On the host this folder is $wsname."
     "/scratch: persistent scratch space for this project. It survives restarts and is shared with other agents on the project."
     "/tmp: private to this session, wiped on exit"
     "/plans: this project's plans (writable). See \"Plans\" below."

@@ -657,7 +657,7 @@ suit_plan_run() {
   # These locals are seen by suit_run (bash passes a caller's locals down), so no subshell is
   # needed and suit's cleanup still removes the proxy and temp folders.
   # shellcheck disable=SC2034  # read by suit_run, not here
-  local SUIT_HEADLESS=1 SUIT_PLAN_ID="$id" SUIT_PLANS_DIR="$plans" SUIT_PLAN_BUDGET="$PLAN_budget"
+  local SUIT_HEADLESS=1 SUIT_PLAN_ID="$id" SUIT_PLANS_DIR="$plans" SUIT_PLAN_BUDGET="$PLAN_budget" SUIT_PLAN_ROOT="$root"
   local SUIT_NAME
   # shellcheck disable=SC2034  # read by suit_run too
   SUIT_NAME="$(suit_plan_container "$id")"

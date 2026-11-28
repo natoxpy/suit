@@ -210,6 +210,15 @@ test_instructions_say_not_to_work_around_refusals_and_opencode_plan_mode() {
   assert_not_contains "$(cat "$FAKE_DIR/instructions")" "opencode's own Plan mode" "claude's instructions"
 }
 
+test_instructions_name_the_workspace_folder_but_not_its_path() {
+  local p
+  p="$(project myproject)"
+  build_images
+  suit "$p" >/dev/null 2>&1
+  assert_file_has "$FAKE_DIR/instructions" '/workspace: the project (read-only). On the host this folder is named "myproject".'
+  assert_not_contains "$(cat "$FAKE_DIR/instructions")" "$HOME" "the host path"
+}
+
 test_your_notes_replace_the_shipped_ones() {
   local p
   p="$(project p)"
