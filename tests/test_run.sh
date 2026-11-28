@@ -197,6 +197,19 @@ test_instructions_list_every_capability_for_plans() {
   assert_eq "$(($(ls -d "$SUIT_LIB"/capabilities/*/ | wc -l) + 1))" "$n" "one line per capability, shipped and yours"
 }
 
+test_instructions_say_not_to_work_around_refusals_and_opencode_plan_mode() {
+  local p
+  p="$(project p)"
+  build_images
+  suit "$p" >/dev/null 2>&1 # opencode, the default agent
+  assert_file_has "$FAKE_DIR/instructions" "## When something refuses"
+  assert_file_has "$FAKE_DIR/instructions" "do not get the same result another way"
+  assert_file_has "$FAKE_DIR/instructions" "have nothing to do with opencode's own Plan mode"
+  suit -a claude "$p" >/dev/null 2>&1
+  assert_file_has "$FAKE_DIR/instructions" "## When something refuses"
+  assert_not_contains "$(cat "$FAKE_DIR/instructions")" "opencode's own Plan mode" "claude's instructions"
+}
+
 test_your_notes_replace_the_shipped_ones() {
   local p
   p="$(project p)"
