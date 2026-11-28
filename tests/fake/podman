@@ -9,6 +9,7 @@
 # acts out $FAKE_AGENT on that plan:
 #   done (default) | failed | blocked: set that status    none: leave the status alone
 #   slow:N: wait N seconds (or until stopped), then done
+# Global options (--events-backend X) are recorded in $D/globals and left out of $D/calls.
 # FAKE_EVENTS=FILE: the agent prints FILE (JSON events, like the real agents in plan runs).
 # FAKE_REFUSE="a.com b.com": the proxy (run -d) logs these as refused, like tinyproxy does.
 # Overlay mounts (-v SRC:DST:O,upperdir=UPPER,...) are acted out on the UPPER folder:
@@ -18,6 +19,12 @@
 set -uo pipefail
 D="${FAKE_DIR:?FAKE_DIR is not set}"
 mkdir -p "$D/images" "$D/alive" "$D/net"
+# Global options before the command (suit passes --events-backend none): logged on their own
+# in $D/globals, so $D/calls still starts each line with the command.
+while [[ ${1:-} == --events-backend ]]; do
+  printf '%s %s\n' "$1" "$2" >>"$D/globals"
+  shift 2
+done
 printf '%s\n' "$*" >>"$D/calls"
 
 img_dir() { printf '%s/images/%s\n' "$D" "${1//\//_}"; }

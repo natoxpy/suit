@@ -27,12 +27,15 @@ test_check_reports_bad_mode_and_network() {
   load_suit
   local plans
   plans="$(plans_of "$(project p)")"
-  mkplan "$plans" good mode=ro network=none
+  mkplan "$plans" good mode=ro network=model
   mkplan "$plans" bad mode=rx network=web
+  mkplan "$plans" offline network=none
   assert_eq "" "$(suit_plan_check "$plans/good.md")" "problems of a good plan"
   run suit_plan_check "$plans/bad.md"
   assert_contains "$OUT" "mode: must be ro or rw"
-  assert_contains "$OUT" "network: must be model, open or none"
+  assert_contains "$OUT" "network: must be model or open"
+  run suit_plan_check "$plans/offline.md"
+  assert_contains "$OUT" "network: none leaves the agent without its model"
 }
 
 test_needs_approval_for_rw_or_open_only() {

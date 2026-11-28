@@ -13,6 +13,10 @@ suit_harden_flags() {
     --tmpfs "/tmp:rw,exec,nosuid,nodev,mode=1777"
     -e HOME=/home/node
   )
+  # Under systemd podman also logs every container's output to the journal: a plan's events
+  # would be stored twice (its log has them). suit reads output as it comes, never `podman logs`.
+  if [[ $SUIT_PODMAN_QUIET == 1 && ${SUIT_ENGINE##*/} == podman ]]; then SUIT_HARDEN+=(--log-driver none); fi
+  return 0
 }
 
 suit_runners() {

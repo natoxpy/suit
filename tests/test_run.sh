@@ -313,3 +313,19 @@ test_screenshots_folder_is_mounted_with_a_note() {
   assert_contains "$(agent_call)" "-v $HOME/shots:/screenshots:ro"
   assert_file_has "$FAKE_DIR/instructions" "latest.png, if there, is the newest"
 }
+
+# ---------------------------------------------------------------- the journal
+
+test_containers_and_podman_events_stay_out_of_the_journal() {
+  local p
+  p="$(project p)"
+  build_images
+  suit "$p" >/dev/null 2>&1
+  assert_contains "$(agent_call)" "--log-driver none" "the agent's output"
+  assert_contains "$(grep -- ' -d ' "$FAKE_DIR/calls" | tail -n 1)" "--log-driver none" "the proxy"
+  assert_file_has "$FAKE_DIR/globals" "--events-backend none"
+  rm -f "$FAKE_DIR/globals"
+  SUIT_PODMAN_QUIET=0 suit "$p" >/dev/null 2>&1
+  assert_not_contains "$(agent_call)" "--log-driver" "SUIT_PODMAN_QUIET=0"
+  [[ ! -s $FAKE_DIR/globals ]] || fail "SUIT_PODMAN_QUIET=0 should pass no --events-backend"
+}

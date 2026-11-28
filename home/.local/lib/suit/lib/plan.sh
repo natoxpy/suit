@@ -147,7 +147,12 @@ suit_plan_check() {
   suit_plan_read "$1"
   [[ -n $PLAN_status ]] || echo "no status: line in the header"
   case "${PLAN_mode:-ro}" in ro | rw) ;; *) echo "mode: must be ro or rw, not '$PLAN_mode'" ;; esac
-  case "${PLAN_network:-model}" in model | open | none) ;; *) echo "network: must be model, open or none, not '$PLAN_network'" ;; esac
+  case "${PLAN_network:-model}" in
+    model | open) ;;
+    # Every agent reaches its model over the network, a local one too: with none it cannot work.
+    none) echo "network: none leaves the agent without its model; use model (only the model) or open (internet)" ;;
+    *) echo "network: must be model or open, not '$PLAN_network'" ;;
+  esac
   if [[ -n $PLAN_as && ! $PLAN_as =~ ^[a-z0-9_-]+$ ]]; then
     echo "as: must be a role name (a-z, 0-9, _ and -), not '$PLAN_as'"
   fi
@@ -383,6 +388,7 @@ suit_plan_reconcile() {
     suit_plan_alive "$id" && continue
     log="$(dirname "$plans")/logs/$id.log"
     mkdir -p "${log%/*}"
+    suit_plan_note "$f" "failed: its run was interrupted (no container was left: a reboot, a crash). Try again."
     suit_plan_set_status "$f" failed
     echo "$(date '+%F %T') $id: interrupted (no container found); set to failed" | tee -a "$log"
   done
@@ -489,10 +495,33 @@ suit_plan_building() {
   return 0
 }
 
-# suit_plan_block FILE LOG REASON   the plan cannot run as written: mark it blocked and say why.
+# suit_plan_note FILE TEXT   adds "- suit, <time>: TEXT" at the end of a plan (its Results, in
+# the template's order), so whoever retries it reads why suit ended it. A plan that was approved
+# stays approved: suit writes the new file itself, and records the approval of exactly what it
+# wrote (a change someone made meanwhile is overwritten, never approved).
+suit_plan_note() {
+  local f="$1" text="$2" plans tmp id was=0
+  plans="$(dirname "$f")"
+  id="${f##*/}"
+  id="${id%.md}"
+  suit_plan_file_ok "$f" || return 0
+  if suit_plan_approved "$plans" "$f"; then was=1; fi
+  tmp="$(mktemp "$f.XXXXXX")"
+  SUIT_CLEANUP+=("$tmp")
+  {
+    cat -- "$f"
+    printf '\n- suit, %s: %s\n' "$(date '+%F %T')" "$text"
+  } >"$tmp"
+  if ((was)); then printf '%s\n' "$(suit_plan_hash "$tmp")" >"$(suit_plan_approvals_dir "$plans")/$id"; fi
+  mv -f -- "$tmp" "$f"
+}
+
+# suit_plan_block FILE LOG REASON   the plan cannot run as written: mark it blocked and say why
+# (in its log and in the plan itself).
 suit_plan_block() {
   local id="${1##*/}"
   id="${id%.md}"
+  suit_plan_note "$1" "blocked: $3"
   suit_plan_set_status "$1" blocked
   echo "$(date '+%F %T') $id: blocked: $3" | tee -a "$2" >&2
   return 1
@@ -503,7 +532,7 @@ suit_plan_block() {
 # the plan's Results and status; if it stops without doing so, the plan is marked failed.
 suit_plan_run() {
   local root="$1" plans="$2" f id why problems st proj real agent cap logs log lockfd rc=0 flag=-r
-  local model budget off usage limit ltype reset holdkey outcome holdplan last line windows costs cost _
+  local model budget off usage limit ltype reset holdkey outcome holdplan last line windows costs cost note _
   local -a caps=() runargs=()
   f="$(suit_plan_resolve "$plans" "${3:-}")" || return 1
   id="${f##*/}"
@@ -654,7 +683,7 @@ suit_plan_run() {
     suit_plan_read "$f"
     st="$PLAN_status"
   fi
-  outcome=ok holdplan=""
+  outcome=ok holdplan="" note=""
   if [[ $st == in-progress ]]; then
     if [[ -e $logs/$id.stop ]]; then
       suit_plan_set_status "$f" failed
@@ -689,7 +718,11 @@ suit_plan_run() {
       # Unknown why: keep the agent's last event in sight (a limit or error suit does not know yet).
       last="$(tail -c "+$((off + 1))" -- "$log" | grep '^{' | tail -n 1 | cut -c 1-400 || true)"
       if [[ -n $last ]]; then echo "$(date '+%F %T') $id: the agent's last event: $last" | tee -a "$log"; fi
+      note="failed: the agent ended without setting a status.${last:+ Its last event: \`${last:0:300}\`.}"
     fi
+    # The agent left it in-progress, so suit ended it: say why in the plan, for whoever retries it.
+    note="${note:-$st}"
+    suit_plan_note "$f" "${note%.}. See: suit plan log $id"
   elif [[ -n $limit ]]; then
     outcome=limit # it finished, but the next plan would be refused
   fi

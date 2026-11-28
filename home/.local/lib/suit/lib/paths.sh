@@ -11,6 +11,7 @@ fi
 
 SUIT_DATA="${SUIT_DATA:-${XDG_DATA_HOME:-$HOME/.local/share}/suit}"
 SUIT_ENGINE="${SUIT_ENGINE:-podman}"
+SUIT_PODMAN_QUIET="${SUIT_PODMAN_QUIET:-1}" # 1: containers' output and podman's events stay out of the journal (0: podman's defaults)
 SUIT_IMAGE_PREFIX="${SUIT_IMAGE_PREFIX:-localhost/suit}" # images: <prefix>-base, <prefix>-<agent>
 SUIT_RUNNER="${SUIT_RUNNER:-opencode}"                   # default agent
 SUIT_DEFAULT_DIR="${SUIT_DEFAULT_DIR:-}"                 # empty = current directory
@@ -61,4 +62,12 @@ suit_engine_env() {
 }
 
 # Always call the engine through this, never the bare command name.
-engine() { "$SUIT_ENGINE" "$@"; }
+# SUIT_PODMAN_QUIET=1: podman's own events (container died, removed: one long journal line each,
+# with every image label) are not recorded. suit never reads them.
+engine() {
+  if [[ $SUIT_PODMAN_QUIET == 1 && ${SUIT_ENGINE##*/} == podman ]]; then
+    "$SUIT_ENGINE" --events-backend none "$@"
+  else
+    "$SUIT_ENGINE" "$@"
+  fi
+}

@@ -3,7 +3,7 @@ id: 2026-01-31-short-name
 status: draft          # draft | queued | approved | in-progress | done | failed | blocked
 project: .             # relative to the project root; usually just "."
 mode: ro               # ro or rw: the access the executor needs (use ro unless it must edit)
-network: model         # model (only the agent's model), open (internet) or none
+network: model         # model (only the agent's model: almost always this) or open (internet). Never none: the agent needs its model
 agent:                 # opencode or claude (empty: the default agent)
 model:                 # empty: the agent's default (claude: sonnet, opus...; opencode: provider/model)
 effort:                # empty: the default (claude: low..max; opencode: a variant of the model)

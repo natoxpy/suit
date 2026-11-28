@@ -35,12 +35,13 @@ test_plan_run_command_line() {
 
 test_plan_agent_model_effort_and_network() {
   setup_project
-  mkplan "$PL" a agent=claude model=sonnet effort=low network=none
-  SUIT_NET=open suit plan -C "$P" run a >/dev/null
+  mkplan "$PL" a agent=claude model=sonnet effort=low network=open
+  suit plan -C "$P" approve a >/dev/null
+  suit plan -C "$P" run a >/dev/null
   local call
   call="$(agent_call)"
   assert_contains "$call" "claude -p --model sonnet --effort low --dangerously-skip-permissions --output-format stream-json --verbose"
-  assert_contains "$call" "--network=none"
+  assert_not_contains "$call" "--network suit-internal" "network open: podman's default network"
 }
 
 test_approved_writable_plan_runs_rw() {
@@ -341,4 +342,44 @@ test_second_plan_waits_for_the_same_build_and_skips_it() {
   wait "$runner"
   assert_not_contains "$(cat "$T/out")" "building image"
   assert_contains "$(cat "$T/out")" "status done"
+}
+
+# ---------------------------------------------------------------- suit's note in the plan
+
+test_suit_says_in_the_plan_why_it_ended_it() {
+  setup_project
+  mkplan "$PL" a
+  FAKE_AGENT=none FAKE_EVENTS="$TESTS/fixtures/opencode-plan.jsonl" suit plan -C "$P" run a >/dev/null 2>&1
+  assert_file_has "$PL/a.md" "- suit, "
+  assert_file_has "$PL/a.md" "failed: the agent ended without setting a status. Its last event: \`{\"type\":"
+  assert_file_has "$PL/a.md" "See: suit plan log a"
+  assert_eq failed "$(status_of "$PL/a.md")" "the header still works"
+  assert_eq "- suit," "$(tail -n 1 "$PL/a.md" | cut -c 1-7)" "at the end of the plan"
+}
+
+test_network_none_blocks_a_plan_and_says_why_in_it() {
+  setup_project
+  mkplan "$PL" a network=none
+  run suit plan -C "$P" run a
+  assert_rc 1
+  assert_contains "$OUT" "blocked: invalid header: network: none leaves the agent without its model"
+  assert_file_has "$PL/a.md" "blocked: invalid header: network: none leaves the agent without its model"
+  assert_not_contains "$(calls)" "run " "no container started"
+}
+
+test_an_approved_plan_stays_approved_after_suits_note() {
+  setup_project
+  mkplan "$PL" w mode=rw
+  suit plan -C "$P" approve w >/dev/null
+  FAKE_AGENT=none suit plan -C "$P" run w >/dev/null 2>&1
+  assert_file_has "$PL/w.md" "- suit, "
+  sed -i 's/^status: failed$/status: approved/' "$PL/w.md" # as release --requeue would
+  run suit plan -C "$P" run w
+  assert_rc 0
+  assert_not_contains "$OUT" "reset to draft"
+  # Someone else's edit is still not approved.
+  sed -i 's/^status: done$/status: approved/' "$PL/w.md"
+  echo "sneaky extra step" >>"$PL/w.md"
+  run suit plan -C "$P" run w
+  assert_contains "$OUT" "reset to draft"
 }
