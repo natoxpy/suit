@@ -25,7 +25,7 @@ ${C_B}Usage${C_R}
 ${C_B}Commands${C_R}
   ${C_C}run${C_R}        start an agent (the default, 'run' can be left out)
   ${C_C}mix${C_R}        build an image for a set of capabilities:  suit mix [-a agent] <capability>...
-  ${C_C}list${C_R}       show agents, capabilities and built images
+  ${C_C}list${C_R}       show agents, capabilities, roles and built images
   ${C_C}remove${C_R}     delete a mix:  suit remove [-a agent] <capability>...
   ${C_C}rebuild${C_R}    rebuild images:  suit rebuild [--fresh] [all|base|proxy|mixes|<agent>]
              ${C_D}(default: all; --fresh skips the build cache so packages update)${C_R}
@@ -44,6 +44,8 @@ ${C_B}Run flags${C_R}
                       interactive opencode ignores -m/-e: pick the model with /models
   ${C_C}-n${C_R}, --net MODE    network: model (only the agent's model and SUIT_NET_ALLOW),
                       open (internet) or none (default: ${SUIT_NET})
+  ${C_C}--as${C_R} ROLE         a prepared agent: adds the role's instructions and its defaults
+                      (agent, model, mode...; your flags win). Roles: see suit list
   ${C_C}-x${C_R}, --exec        run a command in the container instead of the agent (bare -x gives a shell)
   ${C_C}-R${C_R}, --ro-dir P    keep sub-path P read-only inside a writable project
   ${C_C}-W${C_R}, --rw-dir P    make sub-path P writable inside a read-only project
@@ -56,6 +58,7 @@ ${C_B}Examples${C_R}
   suit ~/box                        read-only session in ~/box
   suit openscad pdf ~/box -w        writable session with two capabilities (build them first: suit mix openscad pdf)
   suit -x openscad -- openscad --version
+  suit --as planner ~/box           a planner: writes plans for other agents and checks their work
 
 ${C_D}Settings: ${SUIT_CONFIG:-~/.config/suit}/suit.env   Data: ${SUIT_DATA:-~/.local/share/suit}${C_R}
 HELP

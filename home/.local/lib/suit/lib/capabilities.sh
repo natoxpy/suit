@@ -47,6 +47,7 @@ suit_list() {
   mapfile -t names < <(suit_cap_names)
   if ((${#names[@]} == 0)); then
     echo "No capabilities found."
+    suit_list_roles
     suit_list_images
     return 0
   fi
@@ -57,6 +58,7 @@ suit_list() {
     desc="$(suit_cap_desc "$name")"
     printf '  %s%-12s%s %-8s %s\n' "$C_C" "$name" "$C_R" "$src" "$desc"
   done
+  suit_list_roles
   suit_list_images
 }
 

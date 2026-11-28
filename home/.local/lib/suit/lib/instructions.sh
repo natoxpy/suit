@@ -4,7 +4,7 @@
 # suit_instructions <ro|rw> [rel|STATE ...]
 # Reads SUIT_MOUNT_NOTES (array), caps (array), net, nethosts (array) and RUNNER_DIR from the
 # caller. Prints to stdout.
-# shellcheck disable=SC2154  # net, nethosts and caps are locals of the caller (suit_run)
+# shellcheck disable=SC2154  # net, nethosts, caps and role are locals of the caller (suit_run)
 suit_instructions() {
   local mode="$1" n base
   shift
@@ -62,10 +62,17 @@ suit_instructions() {
   fi
   suit_models_notes
   suit_caps_notes
+  suit_roles_notes
 
   if [[ -f "$RUNNER_DIR/notes.md" ]]; then
     printf '\n'
     cat "$RUNNER_DIR/notes.md"
+  fi
+
+  # The role last: the most specific thing the agent reads.
+  if [[ -n ${role:-} ]]; then
+    printf '\n# Your role: %s\n' "$role"
+    suit_role_body "$role"
   fi
 }
 

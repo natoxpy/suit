@@ -28,28 +28,9 @@ suit_plan_is_status() {
 
 # suit_plan_read FILE   reads the header (between the first two '---' lines) into PLAN_<field>.
 # Only the header is read, so a 'status:' line in the plan's text is never mistaken for it.
+# id: is informational (the file name is the id). as: is the plan's role (roles.sh).
 suit_plan_read() {
-  local line k v seen=0
-  PLAN_status="" PLAN_project="" PLAN_mode="" PLAN_network=""
-  PLAN_agent="" PLAN_model="" PLAN_effort="" PLAN_capabilities="" PLAN_depends_on="" PLAN_budget=""
-  while IFS= read -r line; do
-    if [[ $line == --- ]]; then
-      ((++seen >= 2)) && break
-      continue
-    fi
-    ((seen == 1)) || continue
-    [[ $line == *:* ]] || continue
-    k="${line%%:*}"                # "mode: ro  # x" -> "mode"
-    v="${line#*:}"                 #                -> " ro  # x"
-    v="${v%%[[:space:]]#*}"        # drop the comment -> " ro"
-    v="${v#"${v%%[![:space:]]*}"}" # trim leading spaces
-    v="${v%"${v##*[![:space:]]}"}" # trim trailing spaces
-    case "$k" in
-      status | project | mode | network | agent | model | effort | capabilities | depends_on | budget) # id: is informational: the file name is the id
-        printf -v "PLAN_$k" '%s' "$v"
-        ;;
-    esac
-  done <"$1"
+  suit_header_read "$1" PLAN_ status project mode network agent model effort capabilities depends_on budget as
 }
 
 # suit_plan_needs_approval   succeeds if the plan just read must be approved by you before it
@@ -167,6 +148,9 @@ suit_plan_check() {
   [[ -n $PLAN_status ]] || echo "no status: line in the header"
   case "${PLAN_mode:-ro}" in ro | rw) ;; *) echo "mode: must be ro or rw, not '$PLAN_mode'" ;; esac
   case "${PLAN_network:-model}" in model | open | none) ;; *) echo "network: must be model, open or none, not '$PLAN_network'" ;; esac
+  if [[ -n $PLAN_as && ! $PLAN_as =~ ^[a-z0-9_-]+$ ]]; then
+    echo "as: must be a role name (a-z, 0-9, _ and -), not '$PLAN_as'"
+  fi
   if [[ -n $PLAN_budget && ! $PLAN_budget =~ ^[0-9]+(\.[0-9]+)?$ ]]; then
     echo "budget: must be dollars like 0.50 or 2, not '$PLAN_budget'"
   fi
@@ -277,6 +261,31 @@ suit_plan_model_allowed() {
   return 1
 }
 
+# suit_plan_effective   after suit_plan_read: what the plan runs with, its role (as:) included.
+# Sets PLAN_EFF_agent, PLAN_EFF_model, PLAN_EFF_effort, PLAN_EFF_caps (space-separated). The
+# plan's own fields win (a role's model and effort count only for the role's own agent, see
+# suit_role_defaults) and capabilities add up. Mode and network are never taken from a role:
+# agents choose roles, and a plan's access must stay what its header (and your approval) says.
+# Fails for a missing or broken role, with the reason in PLAN_EFF_problem (PLAN_EFF_* then hold
+# the plan's own fields).
+suit_plan_effective() {
+  PLAN_EFF_agent="${PLAN_agent:-$SUIT_RUNNER}" PLAN_EFF_model="$PLAN_model"
+  PLAN_EFF_effort="$PLAN_effort" PLAN_EFF_caps="$PLAN_capabilities" PLAN_EFF_problem=""
+  [[ -n $PLAN_as ]] || return 0
+  PLAN_EFF_problem="$(suit_role_check "$PLAN_as")"
+  if [[ -n $PLAN_EFF_problem ]]; then
+    PLAN_EFF_problem="role '$PLAN_as': ${PLAN_EFF_problem//$'\n'/; }"
+    return 1
+  fi
+  suit_role_defaults "$PLAN_as" "$PLAN_agent"
+  PLAN_EFF_agent="$ROLE_EFF_agent"
+  PLAN_EFF_model="${PLAN_model:-$ROLE_EFF_model}"
+  PLAN_EFF_effort="${PLAN_effort:-$ROLE_EFF_effort}"
+  # shellcheck disable=SC2086  # unquoted on purpose: one word per capability
+  PLAN_EFF_caps="$(printf '%s\n' $PLAN_capabilities $ROLE_capabilities | sort -u | paste -sd' ')"
+  return 0
+}
+
 # suit_plan_requeue FILE   puts a plan back in line: approved if it needs an approval and its
 # approval still holds (the file is unchanged), else queued
 suit_plan_requeue() {
@@ -335,7 +344,8 @@ suit_plan_wait_reason() {
       ;;
   esac
   # Keep what we need: suit_plan_dep_status reads the other plans' headers over PLAN_*.
-  deps="$PLAN_depends_on" agent="${PLAN_agent:-$SUIT_RUNNER}" model="$PLAN_model"
+  suit_plan_effective || true # a broken role: suit plan run blocks the plan, not this check
+  deps="$PLAN_depends_on" agent="$PLAN_EFF_agent" model="$PLAN_EFF_model"
   for dep in ${deps//[\[\],]/ }; do
     st="$(suit_plan_dep_status "$plans" "$dep")"
     if [[ $st != "done" ]]; then
@@ -518,9 +528,14 @@ suit_plan_run() {
   }
   suit_plan_read "$f"
 
-  agent="${PLAN_agent:-$SUIT_RUNNER}"
-  if ! suit_plan_model_allowed "$agent" "$PLAN_model"; then
-    suit_plan_block "$f" "$log" "model '$PLAN_model' is not in SUIT_MODELS_$agent"
+  # What it runs with, its role included (from here on PLAN_EFF_*, not the plan's own fields).
+  if ! suit_plan_effective; then
+    suit_plan_block "$f" "$log" "$PLAN_EFF_problem (see: suit list)"
+    return 1
+  fi
+  agent="$PLAN_EFF_agent"
+  if ! suit_plan_model_allowed "$agent" "$PLAN_EFF_model"; then
+    suit_plan_block "$f" "$log" "model '$PLAN_EFF_model' is not in SUIT_MODELS_$agent"
     return 1
   fi
   # Ask the agent's runner now whether it takes this agent/model/effort (the same check suit run
@@ -528,10 +543,10 @@ suit_plan_run() {
   # subshell ( ... ): loading the runner here must not change anything for the real run.
   if ! why="$(
     suit_load_runner "$agent" 2>&1 || exit 1
-    if [[ -n $PLAN_model || -n $PLAN_effort ]]; then
+    if [[ -n $PLAN_EFF_model || -n $PLAN_EFF_effort ]]; then
       declare -F runner_model_args >/dev/null || { echo "agent '$agent' takes no model: or effort:"; exit 1; }
       RUNNER_MODEL_ARGS=()
-      runner_model_args headless "$PLAN_model" "$PLAN_effort" 2>&1 >/dev/null || exit 1
+      runner_model_args headless "$PLAN_EFF_model" "$PLAN_EFF_effort" 2>&1 >/dev/null || exit 1
     fi
     if [[ -n $PLAN_budget ]] && ! declare -F runner_budget_args >/dev/null; then
       echo "agent '$agent' cannot cap a plan's cost (budget:); remove it, or use claude"
@@ -541,7 +556,7 @@ suit_plan_run() {
     suit_plan_block "$f" "$log" "${why#suit*: }"
     return 1
   fi
-  read -r -a caps <<<"$PLAN_capabilities"
+  read -r -a caps <<<"$PLAN_EFF_caps"
   for cap in "${caps[@]}"; do
     if [[ ! $cap =~ ^[a-z0-9_]+$ ]] || ! suit_cap_dir "$cap" >/dev/null; then
       suit_plan_block "$f" "$log" "unknown capability '$cap' (see: suit list)"
@@ -597,15 +612,18 @@ suit_plan_run() {
   fi
 
   [[ ${PLAN_mode:-ro} == rw ]] && flag=-w
+  # Everything explicit, so suit run takes nothing but the text from the role (--as): mode and
+  # network are the plan's alone.
   runargs=(-a "$agent" -n "${PLAN_network:-model}" "$flag")
-  [[ -n $PLAN_model ]] && runargs+=(-m "$PLAN_model")
-  [[ -n $PLAN_effort ]] && runargs+=(-e "$PLAN_effort")
+  [[ -n $PLAN_EFF_model ]] && runargs+=(-m "$PLAN_EFF_model")
+  [[ -n $PLAN_EFF_effort ]] && runargs+=(-e "$PLAN_EFF_effort")
+  [[ -n $PLAN_as ]] && runargs+=(--as "$PLAN_as")
   runargs+=("${caps[@]}" "$real"
     "Execute the plan in /plans/$id.md. Follow the plan rules in your instructions (\"Plans\"): when you stop, fill in its Results and set its status.")
 
   rm -f -- "$logs/$id.stop" # a stop request left over from an earlier run
   suit_plan_set_status "$f" in-progress
-  echo "$(date '+%F %T') $id: starting (${agent}${PLAN_model:+ $PLAN_model}, ${PLAN_mode:-ro}, network ${PLAN_network:-model}). Log: $log" | tee -a "$log"
+  echo "$(date '+%F %T') $id: starting (${agent}${PLAN_EFF_model:+ $PLAN_EFF_model}${PLAN_as:+, as $PLAN_as}, ${PLAN_mode:-ro}, network ${PLAN_network:-model}). Log: $log" | tee -a "$log"
 
   # These locals are seen by suit_run (bash passes a caller's locals down), so no subshell is
   # needed and suit's cleanup still removes the proxy and temp folders.
@@ -614,7 +632,7 @@ suit_plan_run() {
   local SUIT_NAME
   # shellcheck disable=SC2034  # read by suit_run too
   SUIT_NAME="$(suit_plan_container "$id")"
-  model="$PLAN_model" budget="$PLAN_budget" # the agent may edit the header; go by what was run
+  model="$PLAN_EFF_model" budget="$PLAN_budget" # the agent may edit the header; go by what was run
   off="$(stat -c %s -- "$log")" # this run's events start here; earlier runs are above
   suit_run "${runargs[@]}" </dev/null >>"$log" 2>&1 || rc=$?
 
@@ -768,7 +786,8 @@ suit_plan_ls() {
     st_of[$id]="$PLAN_status"
     mode_of[$id]="${PLAN_mode:-ro}"
     net_of[$id]="${PLAN_network:-model}"
-    agent_of[$id]="${PLAN_agent:-$SUIT_RUNNER}"
+    suit_plan_effective || true # the agent its role (as:) picks, if the plan names none
+    agent_of[$id]="$PLAN_EFF_agent"
     deps_of[$id]="$PLAN_depends_on"
     bad_of[$id]="${bad%%$'\n'*}" # first problem only
     appr_of[$id]=0

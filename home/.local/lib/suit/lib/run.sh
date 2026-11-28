@@ -68,8 +68,10 @@ suit_mount_refused() {
 # -x runs the arguments as a command in the container instead of starting the agent.
 # Defaults: opencode, read-only, current directory (or SUIT_DEFAULT_DIR).
 suit_run() {
-  local mode=ro exec=0 dir="" real why agent="$SUIT_RUNNER" net="$SUIT_NET" model="" effort="" spec m p abs rel run img hint rc=0
-  local -a subs=() subnotes=() submounts=() args=() tty=() extra=() cmd=() caps=() netflags=() nethosts=()
+  # agent, mode and net stay empty until the end of the options: a role (--as) fills in only
+  # what you did not give.
+  local mode="" exec=0 dir="" real why agent="" net="" model="" effort="" spec m p abs rel run img hint rc=0 role=""
+  local -a subs=() subnotes=() submounts=() args=() tty=() extra=() cmd=() caps=() netflags=() nethosts=() rolecaps=()
   local -a SUIT_MOUNT_NOTES=() RUNNER_MOUNTS=()
   local plans pdata # this project's plans folder and its parent (projects/<key>)
 
@@ -78,6 +80,14 @@ suit_run() {
       -r | --ro) mode=ro ;;
       -w | --rw) mode=rw ;;
       -x | --exec) exec=1 ;;
+      --as)
+        (($# >= 2)) || {
+          echo "suit run: --as needs a role. Roles: $(suit_role_names | paste -sd' ')" >&2
+          return 2
+        }
+        role="$2"
+        shift
+        ;;
       -a | --agent)
         (($# >= 2)) || {
           echo "suit run: $1 needs a name" >&2
@@ -127,6 +137,26 @@ suit_run() {
     esac
     shift
   done
+
+  # A role: its text goes into the instructions (suit_instructions reads $role), and its header
+  # fills in what you did not give. Your flags win; its capabilities are added to yours.
+  if [[ -n $role ]]; then
+    why="$(suit_role_check "$role")"
+    [[ -z $why ]] || {
+      echo "suit run: role '$role': ${why//$'\n'/; }" >&2
+      return 2
+    }
+    suit_role_defaults "$role" "$agent"
+    agent="$ROLE_EFF_agent"
+    model="${model:-$ROLE_EFF_model}"
+    effort="${effort:-$ROLE_EFF_effort}"
+    mode="${mode:-$ROLE_mode}"
+    net="${net:-$ROLE_network}"
+    read -r -a rolecaps <<<"$ROLE_capabilities"
+    caps+=("${rolecaps[@]}")
+    if [[ -n $ROLE_EFF_note ]]; then echo "suit run: $ROLE_EFF_note" >&2; fi
+  fi
+  agent="${agent:-$SUIT_RUNNER}" mode="${mode:-ro}" net="${net:-$SUIT_NET}"
 
   if [[ -n ${SUIT_HEADLESS:-} ]] && ((! exec && ${#args[@]} == 0)); then
     echo "suit run: headless mode needs a task, e.g.: SUIT_HEADLESS=1 suit . \"summarize README.md\"" >&2

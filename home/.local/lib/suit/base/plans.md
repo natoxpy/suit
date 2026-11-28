@@ -9,6 +9,7 @@
 - Plans with mode: ro and network model or none run automatically once queued. Plans with mode: rw or network: open wait for the user's approval: tell them to run `suit plan review <id>`.
 - Pick agent:, model: and effort: from "Agents and models for plans" below, or leave them empty.
 - Pick capabilities: from "Capabilities for plans" below (tools the plan's agent needs, e.g. a browser or openscad), or leave it empty.
+- Pick as: from "Roles for plans" below when one fits (e.g. reviewer, to check another plan's work), or leave it empty. A role never changes a plan's mode or network.
 - To wait for plans you queued: `plan-wait <id>...`. It returns after 90 s at most; if it says STILL WAITING, run it again. When all are finished, read each plan's Results.
 
 ## Changing a plan

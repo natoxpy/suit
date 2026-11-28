@@ -43,3 +43,35 @@ suit_tmp_sweep() {
   done
   return 0
 }
+
+# suit_header_read FILE PREFIX FIELD...   reads the header of FILE (between its first two '---'
+# lines) into <PREFIX><field> for each FIELD, empty when absent. Plans and roles use it.
+# "mode: ro  # a comment" gives "ro". Keys that are not in FIELD... go to the array
+# SUIT_HEADER_OTHER (so roles can refuse them); 'id' is never one of them.
+suit_header_read() {
+  local file="$1" prefix="$2" line k v seen=0 f
+  shift 2
+  for f in "$@"; do printf -v "$prefix$f" '%s' ""; done
+  SUIT_HEADER_OTHER=()
+  while IFS= read -r line; do
+    if [[ $line == --- ]]; then
+      ((++seen >= 2)) && break
+      continue
+    fi
+    ((seen == 1)) || continue
+    [[ $line == *:* ]] || continue
+    k="${line%%:*}"                # "mode: ro  # x" -> "mode"
+    v="${line#*:}"                 #                -> " ro  # x"
+    v="${v%%[[:space:]]#*}"        # drop the comment -> " ro"
+    v="${v#"${v%%[![:space:]]*}"}" # trim leading spaces
+    v="${v%"${v##*[![:space:]]}"}" # trim trailing spaces
+    for f in "$@"; do
+      if [[ $k == "$f" ]]; then
+        printf -v "$prefix$k" '%s' "$v" # printf -v NAME: assign to the variable named NAME
+        continue 2
+      fi
+    done
+    [[ $k == id ]] || SUIT_HEADER_OTHER+=("$k")
+  done <"$file"
+  return 0
+}

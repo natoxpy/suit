@@ -10,6 +10,7 @@ effort:                # empty: the default (claude: low..max; opencode: a varia
 capabilities:          # space-separated, from "Capabilities for plans" in your instructions (empty: none)
 depends_on: []         # ids of plans that must be done first, e.g. [other-plan-id]
 budget:                # optional: stop the run once it has cost this many dollars, e.g. 0.50 (claude only)
+as:                    # optional: a role from "Roles for plans" (e.g. reviewer); never changes mode or network
 ---
 # Goal
 One or two sentences.

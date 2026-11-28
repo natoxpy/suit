@@ -259,7 +259,7 @@ suit_doctor_net() {
 
 # suit_doctor_plans   host checks for plans and the dispatcher (no containers)
 suit_doctor_plans() {
-  local t perm rf root key plans f id n_bad=0 n_stuck=0 n_link=0 n_orph=0 a now hkey hst huntil hreason _
+  local t perm rf root key plans f id n_bad=0 n_stuck=0 n_link=0 n_orph=0 n_role=0 a now hkey hst huntil hreason _
   local -a gone=() moved=() orphans=()
   local -A info=() seen=()
   echo
@@ -317,6 +317,8 @@ suit_doctor_plans() {
       if [[ $PLAN_status == in-progress ]] && ((now - $(stat -c %Y -- "$f") >= 60)) && ! suit_plan_alive "$id"; then
         n_stuck=$((n_stuck + 1))
       fi
+      # A role (as:) that does not exist or is broken: the plan will be blocked when it runs.
+      if [[ $PLAN_status != "done" ]] && ! suit_plan_effective; then n_role=$((n_role + 1)); fi
     done
     for a in "$SUIT_GUARD/approvals/$key"/*; do
       [[ -f $a ]] || continue
@@ -334,13 +336,14 @@ suit_doctor_plans() {
     suit_warn "${#moved[@]} project(s) whose root file does not match their key: ${moved[*]}"
   fi
   ((n_bad == 0)) || suit_warn "$n_bad plan(s) with an invalid header (see: suit plan ls, INVALID)"
+  ((n_role == 0)) || suit_warn "$n_role plan(s) whose as: names a missing or broken role (they will be blocked; see: suit list)"
   ((n_stuck == 0)) || suit_warn "$n_stuck plan(s) in-progress with no container (a dispatcher sets them to failed)"
   ((n_link == 0)) || suit_warn "$n_link symlink(s) in plans folders (ignored by suit; an agent may have planted them)"
   if ((n_orph)); then
     suit_warn "$n_orph approval(s) whose plan is gone (harmless; delete them with rm):"
     for a in "${orphans[@]}"; do printf '         %s\n' "$a"; done
   fi
-  if ((${#gone[@]} + ${#moved[@]} + n_bad + n_stuck + n_link + n_orph == 0)); then
+  if ((${#gone[@]} + ${#moved[@]} + n_bad + n_stuck + n_link + n_orph + n_role == 0)); then
     suit_ok "projects and plans look consistent"
   fi
 
@@ -369,6 +372,10 @@ suit_doctor_plans() {
     seen[$a]=1
     suit_warn "suit.env: ${a#suit: }"
   done < <(suit_runners)
+  while read -r t; do # roles (roles.sh): a broken one refuses suit --as and blocks its plans
+    a="$(suit_role_check "$t")"
+    [[ -z $a ]] || suit_warn "role $t ($(suit_role_file "$t")): ${a//$'\n'/; }"
+  done < <(suit_role_names)
   case "$SUIT_PLAN_BUILD" in 0 | 1) ;; *) suit_warn "suit.env: SUIT_PLAN_BUILD must be 0 or 1, not '$SUIT_PLAN_BUILD' (anything but 1 blocks)" ;; esac
   while read -r t; do # daily budgets are dollars
     [[ ${!t} =~ ^[0-9]+(\.[0-9]+)?$ ]] || suit_warn "suit.env: $t must be dollars like 2.00, not '${!t}' (ignored)"

@@ -346,7 +346,8 @@ suit_dispatch_status() {
           t="$(date -d "${line:0:19}" +%s 2>/dev/null || echo "$now")"
           st="$(suit_dispatch_ago $((now - t)))"
           suit_plan_alive "$id" || st="$st, NO CONTAINER (will be set to failed)"
-          running+=("$(printf '%-16s %-34s %-9s %s' "$name" "$id" "${PLAN_agent:-$SUIT_RUNNER}" "$st")")
+          suit_plan_effective || true # its role (as:) may pick the agent
+          running+=("$(printf '%-16s %-34s %-9s %s' "$name" "$id" "$PLAN_EFF_agent" "$st")")
           ;;
         queued | approved)
           # Building its image first (suit_plan_build): it is not in-progress yet.

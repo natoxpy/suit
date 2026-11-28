@@ -37,6 +37,9 @@ SUIT_RUNROOT="${XDG_RUNTIME_DIR:-/tmp}/suit-containers"
 # Capabilities are searched in your config first, then in the shipped set.
 # shellcheck disable=SC2034  # used by capabilities.sh
 SUIT_CAP_DIRS=("$SUIT_CONFIG/capabilities" "$SUIT_LIB/capabilities")
+# Roles (roles.sh) too: yours first.
+# shellcheck disable=SC2034  # used by roles.sh
+SUIT_ROLE_DIRS=("$SUIT_CONFIG/roles" "$SUIT_LIB/roles")
 
 suit_make_dirs() {
   mkdir -p "$SUIT_CONFIG" "$SUIT_PROJECTS" "$SUIT_AGENTS" "$SUIT_GUARD" \

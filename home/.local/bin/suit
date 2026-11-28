@@ -17,6 +17,8 @@ source "$SUIT_LIB/lib/help.sh"
 source "$SUIT_LIB/lib/instructions.sh"
 # shellcheck source=home/.local/lib/suit/lib/capabilities.sh
 source "$SUIT_LIB/lib/capabilities.sh"
+# shellcheck source=home/.local/lib/suit/lib/roles.sh
+source "$SUIT_LIB/lib/roles.sh"
 # shellcheck source=home/.local/lib/suit/lib/mix.sh
 source "$SUIT_LIB/lib/mix.sh"
 # shellcheck source=home/.local/lib/suit/lib/state.sh
@@ -84,7 +86,7 @@ case "$sub" in
     suit_dispatch "$@"
     ;;
   # run flags and a directory are accepted without the word 'run': suit -w .
-  -r | --ro | -w | --rw | -x | --exec | -R | --ro-dir | -W | --rw-dir | -a | --agent | -m | --model | -e | --effort | -n | --net | --) suit_run "$@" ;;
+  -r | --ro | -w | --rw | -x | --exec | --as | -R | --ro-dir | -W | --rw-dir | -a | --agent | -m | --model | -e | --effort | -n | --net | --) suit_run "$@" ;;
   -*)
     echo "suit: unknown option '$sub'. Try 'suit help'." >&2
     exit 2

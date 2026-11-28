@@ -58,13 +58,36 @@ description shown by `suit list`; the rest: notes for the agent). Shipped: `brow
 `libre`, `node`, `openscad`, `pdf`, `python`. Your own go in `~/.config/suit/capabilities/<name>/`
 and win over shipped ones with the same name.
 
-    suit list                   # agents, capabilities, built images (and which are stale)
+    suit list                   # agents, capabilities, roles, built images (and which are stale)
     suit mix pdf openscad       # build base + capabilities + the default agent (-a for another)
     suit remove pdf openscad
 
 Images know what they were built from: `suit list` marks an image stale when the base, its agent
 or one of its capabilities changed, and says which. `suit rebuild` rebuilds; `suit rebuild --fresh`
 skips the build cache so packages really update.
+
+## Roles
+
+A role is a prepared agent: `suit --as planner ~/box` adds the role's text to the agent's
+instructions. suit ships `planner` (writes plans for other agents, follows them and checks their
+work) and `reviewer` (checks finished work against its plan's "Done when", fixes nothing). Add
+your own, or override these, in `~/.config/suit/roles/<name>.md`:
+
+    ---
+    agent: claude        # all optional: defaults when you start it with --as
+    model: opus          # model/effort count only when this agent runs
+    effort: high
+    mode: ro
+    network: model
+    capabilities: browser
+    ---
+    One line describing the role (shown by suit list).
+    Everything else: what the agent should know and do in this role.
+
+Your flags win over the header, and capabilities add up. A plan can use a role too (`as:
+reviewer`): its agent gets the role's text, agent, model and capabilities, unless the plan sets
+its own. A role never sets a plan's mode or network: agents pick roles, so a plan's access stays
+what its own header (and your approval) says. Agents see every role in their instructions.
 
 ## Agents
 
