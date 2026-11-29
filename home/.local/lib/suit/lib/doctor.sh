@@ -304,6 +304,10 @@ suit_doctor_plans() {
       continue
     fi
     plans="$SUIT_PROJECTS/$key/plans"
+    a="$(suit_plan_auto_state "$plans")"
+    if [[ $a != off ]]; then
+      suit_warn "auto-approve is $a for $root: its writable plans run without your review (suit plan -C $root auto-approve off)"
+    fi
     for f in "$plans"/*.md "$plans"/archive; do
       if [[ -L $f ]]; then n_link=$((n_link + 1)); fi
     done

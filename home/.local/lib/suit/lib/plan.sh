@@ -229,6 +229,103 @@ suit_plan_approve() {
   return 0
 }
 
+# ---------------------------------------------------------------- auto-approve
+# A project can let the dispatcher approve its writable plans for you (suit plan auto-approve on).
+# Only mode: rw with network: model: internet plans always wait for you. The switch is a file in
+# $SUIT_GUARD/auto-approve/<project key>, never mounted, so no agent can turn it on. It holds
+# since=<epoch> and until=<epoch> (0: no end). An expired file is simply off.
+
+# suit_plan_auto_file PLANS   prints where this project's switch is kept
+suit_plan_auto_file() {
+  printf '%s/auto-approve/%s\n' "$SUIT_GUARD" "$(basename "$(dirname "$1")")"
+}
+
+# suit_plan_auto_until PLANS   prints when auto-approve ends (0: no end) and succeeds while it is
+# on; fails when it is off or over. Sets AUTO_since for the caller.
+suit_plan_auto_until() {
+  local f k v since="" until=""
+  f="$(suit_plan_auto_file "$1")"
+  [[ -f $f ]] || return 1
+  while IFS='=' read -r k v; do
+    case "$k" in
+      since) since="$v" ;;
+      until) until="$v" ;;
+    esac
+  done <"$f"
+  [[ $since =~ ^[0-9]+$ && $until =~ ^[0-9]+$ ]] || return 1
+  ((until == 0 || until > $(date +%s))) || return 1
+  AUTO_since="$since"
+  echo "$until"
+}
+
+# suit_plan_auto_state PLANS   one line: "on until 22:00", "on (no end)" or "off"
+suit_plan_auto_state() {
+  local until
+  if until="$(suit_plan_auto_until "$1")"; then
+    if ((until == 0)); then echo "on (no end)"; else echo "on until $(suit_hold_time "$until")"; fi
+  else
+    echo "off"
+  fi
+}
+
+# suit_plan_auto_approve PLANS [on [--for DURATION] | off]   turns auto-approve on or off for
+# this project, or shows it. DURATION: 30m, 8h, 2d.
+suit_plan_auto_approve() {
+  local plans="$1" f until=0 dur n
+  f="$(suit_plan_auto_file "$plans")"
+  case "${2:-}" in
+    "") echo "auto-approve: $(suit_plan_auto_state "$plans")" ;;
+    on)
+      if [[ ${3:-} == --for ]]; then
+        dur="${4:-}"
+        [[ $dur =~ ^([1-9][0-9]*)([mhd])$ ]] || {
+          echo "suit plan: --for needs a duration like 30m, 8h or 2d, not '$dur'" >&2
+          return 2
+        }
+        n="${BASH_REMATCH[1]}" # the number; BASH_REMATCH[2] is the unit
+        case "${BASH_REMATCH[2]}" in
+          m) n=$((n * 60)) ;;
+          h) n=$((n * 3600)) ;;
+          d) n=$((n * 86400)) ;;
+        esac
+        until=$(($(date +%s) + n))
+      elif (($# > 2)); then
+        echo "usage: suit plan auto-approve on [--for 30m|8h|2d]" >&2
+        return 2
+      fi
+      mkdir -p "${f%/*}"
+      printf 'since=%s\nuntil=%s\n' "$(date +%s)" "$until" >|"$f"
+      echo "auto-approve: $(suit_plan_auto_state "$plans")"
+      echo "The dispatcher now approves this project's queued writable plans (mode rw, network model)"
+      echo "without asking you. Internet plans (network open) still wait for you."
+      ;;
+    off)
+      rm -f -- "$f"
+      echo "auto-approve: off"
+      ;;
+    *)
+      echo "usage: suit plan auto-approve [on [--for 30m|8h|2d] | off]" >&2
+      return 2
+      ;;
+  esac
+}
+
+# suit_plan_auto_try PLANS FILE   approves FILE if this project's auto-approve is on and FILE is a
+# queued plan with mode rw and network model and a valid header. Prints a line when it did.
+suit_plan_auto_try() {
+  local plans="$1" f="$2" id log AUTO_since=""
+  suit_plan_auto_until "$plans" >/dev/null || return 0
+  suit_plan_read "$f"
+  [[ $PLAN_status == queued && ${PLAN_mode:-ro} == rw && ${PLAN_network:-model} == model ]] || return 0
+  [[ -z "$(suit_plan_check "$f")" ]] || return 0 # an invalid plan waits for you, and plan ls says why
+  id="${f##*/}"
+  id="${id%.md}"
+  suit_plan_approve_file "$plans" "$f" 2>/dev/null || return 0
+  log="$(dirname "$plans")/logs/$id.log"
+  mkdir -p "${log%/*}"
+  echo "$(date '+%F %T') $id: auto-approved (auto-approve on since $(suit_hold_time "$AUTO_since"))" | tee -a "$log"
+}
+
 # suit_plan_review PLANS <id>   shows a plan, then offers to approve exactly what you saw.
 suit_plan_review() {
   local plans="$1" f hash ans
@@ -781,6 +878,10 @@ suit_plan() {
   (($#)) && shift
   case "$sub" in
     ls | list) suit_plan_ls ${dir:+"$dir"} "$@" ;;
+    auto-approve)
+      plans="$(suit_plan_dir_of "$dir")" || return 1
+      suit_plan_auto_approve "$plans" "$@"
+      ;;
     approve | review | archive | stop | log)
       plans="$(suit_plan_dir_of "$dir")" || return 1
       "suit_plan_$sub" "$plans" "$@"
@@ -950,6 +1051,8 @@ suit_plan_ls() {
     return 0
   fi
   echo "${sum%   }"
+  a="$(suit_plan_auto_state "$plans")"
+  if [[ $a != off ]]; then echo "auto-approve: $a: writable plans (network model) are approved for you (suit plan auto-approve off)"; fi
 
   if ((${#rows[@]})); then
     ((w > 36)) && w=36

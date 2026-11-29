@@ -259,6 +259,7 @@ suit_dispatch_loop() {
         job="$key/$id"
         [[ -z ${pid_of[$job]:-} ]] || continue
 
+        suit_plan_auto_try "$plans" "$f" # auto-approve, if this project has it on
         why="$(suit_plan_wait_reason "$plans" "$f")"
         if [[ $why == *"reset to draft"* ]]; then suit_dispatch_log "$id: $why"; fi
         [[ -z $why ]] || continue
@@ -301,7 +302,7 @@ suit_dispatch_status() {
   local hkey hst huntil hreason hplans
   local max daily every writers
   local -A info=()
-  local -a running=() approval=() building=()
+  local -a running=() approval=() building=() autos=()
   read -r max daily every < <(suit_dispatch_limits) # what a running dispatcher uses too
   writers="$(suit_dispatch_writers)"
   (($# == 0)) || {
@@ -356,6 +357,8 @@ suit_dispatch_status() {
     key="$(suit_project_key "$root")"
     plans="$SUIT_PROJECTS/$key/plans"
     name="${root##*/}"
+    t="$(suit_plan_auto_state "$plans")"
+    if [[ $t != off ]]; then autos+=("$name (${t#on })"); fi
     for f in "$plans"/*.md; do
       suit_plan_file_ok "$f" || continue
       suit_plan_read "$f"
@@ -397,6 +400,9 @@ suit_dispatch_status() {
     done
   done < <(suit_dispatch_roots)
 
+  for line in "${autos[@]}"; do
+    echo "auto-approve: $line: its writable plans are approved for you (suit plan -C <dir> auto-approve off)"
+  done
   echo "running:    ${#running[@]}"
   for line in "${running[@]}"; do echo "  $line"; done
   if ((${#building[@]})); then

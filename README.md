@@ -126,8 +126,7 @@ A plan is a markdown file with a small header, one task each, run later by an ag
 watching. Agents write them inside a session (`plan-new <name>` creates one from the template)
 and can wait for them (`plan-wait <id>`). A plan runs:
 
-- **on its own**, once queued, if it is read-only and has no internet (`mode: ro`, `network: model`
-  or `none`);
+- **on its own**, once queued, if it is read-only and has no internet (`mode: ro`, `network: model`);
 - **after your approval** if it writes (`mode: rw`) or wants the internet (`network: open`).
   An approval covers exactly the text you approved: any later edit resets the plan to draft.
 
@@ -137,7 +136,7 @@ id: 2026-01-31-fix-readme
 status: queued          # draft | queued | approved | in-progress | done | failed | blocked
 project: .
 mode: ro                # ro | rw
-network: model          # model | open | none
+network: model          # model | open (no none: the agent needs its model)
 agent:                  # opencode | claude (empty: the default)
 model:                  # allowed models: SUIT_MODELS_<agent> in suit.env
 effort:
@@ -150,6 +149,7 @@ depends_on: []
     suit plan                       # this project's plans: what needs you first
     suit plan review <id>           # read it, approve it
     suit plan approve <id>|all
+    suit plan auto-approve on --for 8h   # approve writable plans for you for 8 hours (see below)
     suit plan run <id>              # run one now (the dispatcher does this for you)
     suit plan log <id> [--full]     # what the agent did: commands, files, errors, answer, cost
     suit plan log <id> -f -n 20     # follow a running plan: the last 20 lines, then new ones (Ctrl-C)
@@ -157,6 +157,16 @@ depends_on: []
     suit plan archive [days]        # move old done plans (and their logs) to plans/archive/
 
 `-C <dir>` picks another project: `suit plan -C ~/projects/thing review fix`.
+
+**Auto-approve** (one project, opt-in): `suit plan auto-approve on [--for 30m|8h|2d]` lets the
+dispatcher approve that project's queued `mode: rw` plans with `network: model` without asking
+you; `off` ends it, no argument shows it. Plans with `network: open` always wait for you. Each one
+gets an "auto-approved" line in its log, and an approval still covers only that text: a later
+edit resets the plan to draft. The switch lives in `~/.local/share/suit/guard/auto-approve/`,
+which no container sees, so no agent can turn it on. It is risky: any agent in the project can
+queue a plan, including one misled by a file it read, and you see the work only after it ran.
+Prefer `--for`, and check the results (git diff) afterwards. `suit plan` and
+`suit dispatch status` show it while it is on; `suit doctor` warns.
 Tell planners which models to use in `~/.config/suit/runners/<agent>/models.md`.
 
 ## Dispatcher

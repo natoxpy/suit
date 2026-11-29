@@ -215,3 +215,17 @@ test_status_when_not_running() {
   assert_contains "$OUT" "dispatcher: not running"
   assert_contains "$OUT" "limits:     1 at a time, 250 starts per day"
 }
+
+test_dispatcher_auto_approves_and_runs_writable_plans() {
+  setup_project
+  mkplan "$PL" w mode=rw
+  mkplan "$PL" o mode=rw network=open
+  suit plan -C "$P" auto-approve on --for 1h >/dev/null
+  start_dispatcher
+  wait_until 20 has_status "$PL/w.md" "done"
+  assert_eq queued "$(status_of "$PL/o.md")" "network open still waits for you"
+  assert_contains "$(cat "$T/dispatch.out")" "w: auto-approved"
+  run suit dispatch status
+  assert_contains "$OUT" "auto-approve: p (until"
+  stop_dispatcher
+}

@@ -282,3 +282,69 @@ test_archive_refuses_a_symlinked_archive_folder() {
   assert_contains "$OUT" "not a plain folder"
   [[ -f $plans/a.md ]] || fail "the plan was moved anyway"
 }
+
+# ---------------------------------------------------------------- auto-approve
+
+test_auto_approve_switch_on_off_and_for() {
+  local P PL
+  P="$(project p)"
+  PL="$(plans_of "$P")"
+  run suit plan -C "$P" auto-approve
+  assert_contains "$OUT" "auto-approve: off"
+  run suit plan -C "$P" auto-approve on --for 2h
+  assert_rc 0
+  assert_contains "$OUT" "auto-approve: on until"
+  mkplan "$PL" a
+  run suit plan -C "$P" ls all
+  assert_contains "$OUT" "auto-approve: on until"
+  run suit doctor
+  assert_contains "$OUT" "auto-approve is on until"
+  run suit plan -C "$P" auto-approve on --for soon
+  assert_rc 2
+  assert_contains "$OUT" "--for needs a duration like 30m, 8h or 2d"
+  run suit plan -C "$P" auto-approve on
+  assert_contains "$OUT" "auto-approve: on (no end)"
+  run suit plan -C "$P" auto-approve off
+  assert_contains "$OUT" "auto-approve: off"
+  run suit plan -C "$P" auto-approve
+  assert_contains "$OUT" "auto-approve: off"
+}
+
+test_auto_approve_that_ended_is_off() {
+  local P PL f
+  P="$(project p)"
+  PL="$(plans_of "$P")"
+  load_suit
+  f="$(suit_plan_auto_file "$PL")"
+  mkdir -p "${f%/*}"
+  printf 'since=1\nuntil=%s\n' "$(($(date +%s) - 5))" >"$f"
+  assert_eq off "$(suit_plan_auto_state "$PL")"
+  mkplan "$PL" w mode=rw
+  suit_plan_auto_try "$PL" "$PL/w.md"
+  assert_eq queued "$(status_of "$PL/w.md")" "not approved after the end"
+}
+
+test_auto_approve_takes_only_writable_plans_without_internet() {
+  local P PL
+  P="$(project p)"
+  PL="$(plans_of "$P")"
+  mkplan "$PL" w mode=rw
+  mkplan "$PL" net mode=rw network=open
+  mkplan "$PL" netro network=open
+  mkplan "$PL" bad mode=rw effort=x budget=lots
+  mkplan "$PL" d mode=rw status=draft
+  load_suit
+  suit_plan_auto_try "$PL" "$PL/w.md" # off: nothing happens
+  assert_eq queued "$(status_of "$PL/w.md")" "off"
+  suit plan -C "$P" auto-approve on >/dev/null
+  for id in w net netro bad d; do suit_plan_auto_try "$PL" "$PL/$id.md" >/dev/null; done
+  assert_eq approved "$(status_of "$PL/w.md")" "rw, network model"
+  assert_eq queued "$(status_of "$PL/net.md")" "network open waits for you"
+  assert_eq queued "$(status_of "$PL/netro.md")" "read-only internet waits for you"
+  assert_eq queued "$(status_of "$PL/bad.md")" "an invalid plan waits"
+  assert_eq draft "$(status_of "$PL/d.md")" "a draft is not requested"
+  suit_plan_approved "$PL" "$PL/w.md" || fail "the approval covers the file as it is"
+  assert_file_has "$(dirname "$PL")/logs/w.log" "w: auto-approved (auto-approve on since"
+  echo "one more line" >>"$PL/w.md" # edited after approval: reset to draft as usual
+  assert_contains "$(suit_plan_wait_reason "$PL" "$PL/w.md")" "reset to draft"
+}
