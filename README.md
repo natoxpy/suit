@@ -166,7 +166,9 @@ edit resets the plan to draft. The switch lives in `~/.local/share/suit/guard/au
 which no container sees, so no agent can turn it on. It is risky: any agent in the project can
 queue a plan, including one misled by a file it read, and you see the work only after it ran.
 Prefer `--for`, and check the results (git diff) afterwards. `suit plan` and
-`suit dispatch status` show it while it is on; `suit doctor` warns.
+`suit dispatch status` show it while it is on; `suit doctor` warns. Agents started while it is on are told
+(until when, and that `network: open` still waits for you), so a planner stops asking you to
+review those plans.
 Tell planners which models to use in `~/.config/suit/runners/<agent>/models.md`.
 
 ## Dispatcher

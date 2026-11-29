@@ -355,3 +355,19 @@ test_containers_and_podman_events_stay_out_of_the_journal() {
   assert_not_contains "$(agent_call)" "--log-driver" "SUIT_PODMAN_QUIET=0"
   [[ ! -s $FAKE_DIR/globals ]] || fail "SUIT_PODMAN_QUIET=0 should pass no --events-backend"
 }
+
+test_instructions_say_when_auto_approve_is_on() {
+  local P
+  P="$(project p)"
+  build_images
+  suit "$P" >/dev/null 2>&1
+  assert_not_contains "$(cat "$FAKE_DIR/instructions")" "Auto-approve" "off: not mentioned"
+  suit plan -C "$P" auto-approve on --for 2h >/dev/null
+  suit "$P" >/dev/null 2>&1
+  assert_file_has "$FAKE_DIR/instructions" "## Auto-approve is on"
+  assert_file_has "$FAKE_DIR/instructions" "for this project, until "
+  assert_file_has "$FAKE_DIR/instructions" "Plans with network: open still wait for the user's approval."
+  suit plan -C "$P" auto-approve on >/dev/null
+  suit "$P" >/dev/null 2>&1
+  assert_file_has "$FAKE_DIR/instructions" "for this project, with no end set:"
+}

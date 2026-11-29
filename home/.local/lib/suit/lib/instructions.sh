@@ -60,6 +60,7 @@ suit_instructions() {
     printf '\n'
     cat "$base"
   fi
+  suit_auto_notes
   suit_models_notes
   suit_caps_notes
   suit_roles_notes
@@ -74,6 +75,22 @@ suit_instructions() {
     printf '\n# Your role: %s\n' "$role"
     suit_role_body "$role"
   fi
+}
+
+# suit_auto_notes   says so when this project's auto-approve is on (suit plan auto-approve).
+# Reads plans (the project's plans folder) from the caller, suit_run. Written at session start:
+# the switch may change later, which the text says.
+# shellcheck disable=SC2154  # plans is a local of the caller (suit_run)
+suit_auto_notes() {
+  local until when
+  until="$(suit_plan_auto_until "$plans")" || return 0
+  if ((until == 0)); then when="with no end set"; else when="until $(suit_hold_time "$until") (the user's local time)"; fi
+  printf '\n## Auto-approve is on\n'
+  printf 'When this session started, the user had turned on auto-approve for this project, %s:\n' "$when"
+  printf 'queued plans with mode: rw and network: model are approved without the user, so do not ask them to review those. '
+  printf "Plans with network: open still wait for the user's approval. "
+  printf 'The user checks the results afterwards instead of the plan beforehand, so keep each plan small, its steps limited to its goal, and its "Done when" checks concrete. '
+  printf 'The user may turn it off at any time: `plan-wait` and the status: lines of the plans show what really happens.\n'
 }
 
 # suit_caps_notes   prints every capability a plan may ask for, one line each (the first line
