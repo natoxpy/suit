@@ -41,10 +41,12 @@ test_shipped_roles_are_valid_and_listed() {
   load_suit
   assert_eq "" "$(suit_role_check planner)" "planner has no problems"
   assert_eq "" "$(suit_role_check reviewer)" "reviewer has no problems"
+  assert_eq "" "$(suit_role_check fanout)" "fanout has no problems"
   run suit list
   assert_contains "$OUT" "Roles (suit --as <role>, or as: in a plan)"
   assert_contains "$OUT" "planner      shipped  Plans work for other agents"
   assert_contains "$OUT" "reviewer     shipped  Checks finished work"
+  assert_contains "$OUT" "fanout       shipped  A planner that splits work"
 }
 
 test_your_role_wins_and_a_role_needs_no_header() {
@@ -62,7 +64,7 @@ test_broken_and_unknown_roles_are_refused() {
   setup_project
   run suit --as nosuch "$P"
   assert_rc 2
-  assert_contains "$OUT" "role 'nosuch': no role 'nosuch'. Roles: planner reviewer"
+  assert_contains "$OUT" "role 'nosuch': no role 'nosuch'. Roles: fanout planner reviewer"
   myrole bad mode=maybe colour=red capabilities=nosuch -- "Bad."
   run suit --as bad "$P"
   assert_rc 2

@@ -59,6 +59,7 @@ ${C_B}Examples${C_R}
   suit openscad pdf ~/box -w        writable session with two capabilities (build them first: suit mix openscad pdf)
   suit -x openscad -- openscad --version
   suit --as planner ~/box           a planner: writes plans for other agents and checks their work
+  suit --as fanout ~/box            the same, but splits the work into as many parallel plans as it can
 
 ${C_D}Settings: ${SUIT_CONFIG:-~/.config/suit}/suit.env   Data: ${SUIT_DATA:-~/.local/share/suit}${C_R}
 HELP
